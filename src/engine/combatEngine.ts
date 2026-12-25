@@ -1952,12 +1952,12 @@ export class CombatEngine {
     e.hitKnockY = Math.max(-12, Math.min(12, e.hitKnockY + (knockY || -5) * kbScale));
     this.ultimateCharge = Math.min(100, this.ultimateCharge + Math.min(5, finalDmg * 0.04));
 
-    // ALWAYS display crisp arcade hit damage numbers on EVERY SINGLE HIT!
-    const jitterX = (this.rng.next() - 0.5) * 26;
+    // ALWAYS display vivid arcade hit damage numbers on EVERY SINGLE HIT!
+    const jitterX = (this.rng.next() - 0.5) * 28;
     const label = isRam ? `${finalDmg} RAM!` : isCrit ? `${finalDmg}!` : `${finalDmg}`;
-    const col = isRam ? '#FF9C2E' : isCrit ? '#FFE44D' : shieldMult < 0.8 ? '#B8D4E8' : '#FFF7DC';
-    const sc = isRam ? 1.32 : isCrit ? 1.24 : finalDmg >= 35 ? 1.12 : 1.0;
-    this.addCallout(e.x + jitterX, e.y - e.radius * 0.7, label, col, sc, (this.rng.next() - 0.5) * 34, -52);
+    const col = isRam ? '#FF9424' : isCrit ? '#FFE135' : shieldMult < 0.8 ? '#A6ECFF' : '#FFF4C2';
+    const sc = isRam ? 1.32 : isCrit ? 1.24 : finalDmg >= 35 ? 1.12 : 1.02;
+    this.addCallout(e.x + jitterX, e.y - e.radius * 0.65, label, col, sc, (this.rng.next() - 0.5) * 32, -48);
 
     if (e.hp <= 0) {
       const idx = this.enemies.indexOf(e);
@@ -2174,8 +2174,8 @@ export class CombatEngine {
     vx: number = 0,
     vy: number = -36,
   ): void {
-    this.callouts.push({ id: this.nextEntityId++, x, y, vx, vy, text, color, age: 0, life: 1.08, scale });
-    if (this.callouts.length > 48) this.callouts.shift();
+    this.callouts.push({ id: this.nextEntityId++, x, y, vx, vy, text, color, age: 0, life: 1.22, scale });
+    if (this.callouts.length > 56) this.callouts.shift();
   }
 
   private updateCallouts(dt: number): void {

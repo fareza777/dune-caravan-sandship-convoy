@@ -914,6 +914,14 @@ html[data-theme='dark'] .map-parchment-inner::before {
   display: block;
 }
 
+#combat-gl-canvas {
+  z-index: 1;
+}
+
+#combat-fx-canvas {
+  z-index: 2;
+}
+
 .combat-hud-top {
   position: absolute;
   top: 0;

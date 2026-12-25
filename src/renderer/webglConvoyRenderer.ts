@@ -143,7 +143,8 @@ void main() {
 
   if (uBiomeIdx > 2.5) {
     vec3 oasisWater = mix(vec3(0.10, 0.66, 0.68), vec3(0.06, 0.32, 0.42), uDarkMode);
-    float caustic = pow(1.0 - abs(sin(wp.y * 30.0 - uTime * 3.8 + wp.x * 12.0)), 3.0);
+    float cw = max(0.0, 1.0 - abs(sin(wp.y * 30.0 - uTime * 3.8 + wp.x * 12.0)));
+    float caustic = cw * cw * cw;
     col = mix(col, oasisWater + vec3(0.32, 0.58, 0.56) * caustic * 0.45, edgeMask * 0.90);
   } else if (uBiomeIdx > 1.5) {
     vec3 basalt = mix(uSandShadow * 0.48, uSandShadow * 0.38, uDarkMode);
@@ -279,7 +280,7 @@ void main() {
   vec3 base = mix(vec3(luma), raw, 1.28) * 0.94;
 
   vec3 nRaw = texture(uNormal, vUv, -0.65).rgb * 2.0 - 1.0;
-  float ao = mix(0.26, 1.0, pow(texture(uAO, vUv, -0.65).r, 1.38));
+  float ao = mix(0.26, 1.0, pow(max(0.001, texture(uAO, vUv, -0.65).r), 1.38));
   vec3 mask = texture(uMask, vUv, -0.65).rgb;
   float roughness = clamp(mask.r, 0.08, 0.94);
   float metallic = mask.g;
@@ -302,7 +303,7 @@ void main() {
   float ndl = max(dot(N, sunDir), 0.0);
   vec3 H = normalize(sunDir + V);
   float shininess = mix(124.0, 18.0, roughness);
-  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.26, 1.62, metallic);
+  float spec = pow(max(dot(N, H), 0.0001), shininess) * mix(0.26, 1.62, metallic);
 
   float glintWave = 0.88 + 0.12 * sin(uTime * 2.8 + vWorldPos.y * 0.045);
   vec3 specColor = mix(vec3(1.0, 0.96, 0.84), base * 1.62, metallic) * keyColor;
@@ -318,7 +319,7 @@ void main() {
   lit *= mix(0.32, 1.0, outlineFactor);
 
   // Turquoise oasis sky rim highlight on metal
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+  float rim = pow(max(0.0001, 1.0 - max(dot(N, V), 0.0)), 2.6);
   lit += mix(vec3(0.12, 0.50, 0.52), vec3(0.24, 0.38, 0.68), uDarkMode) * rim * (0.24 + 0.42 * metallic);
 
   // Emissive Oil-Lantern & Furnace Glow
@@ -332,7 +333,8 @@ void main() {
     float scorch = smoothstep(0.35, 0.85, sin(vUv.x * 48.0 + vUv.y * 37.0) * 0.5 + 0.5);
     lit = mix(lit, lit * vec3(0.45, 0.34, 0.26), uDamageFrac * scorch * 0.55);
     float crackPulse = 0.5 + 0.5 * sin(uTime * 7.0);
-    lit += vec3(1.0, 0.32, 0.06) * uDamageFrac * pow(scorch, 4.0) * (0.4 + 0.4 * crackPulse);
+    float s2 = scorch * scorch;
+    lit += vec3(1.0, 0.32, 0.06) * uDamageFrac * (s2 * s2) * (0.4 + 0.4 * crackPulse);
   }
 
   if (uBoostGlow > 0.01) {
@@ -397,7 +399,7 @@ void main() {
     vec4 tex = texture(uVfxAtlas, vCellUv, -0.55);
     float a = smoothstep(0.04, 0.92, tex.a) * vAlpha;
     if (a < 0.025) discard;
-    vec3 col = clamp(pow(tex.rgb, vec3(0.92)) * 1.12, 0.0, 1.0);
+    vec3 col = clamp(pow(max(tex.rgb, vec3(0.001)), vec3(0.92)) * 1.12, 0.0, 1.0);
     outColor = vec4(col, a);
   } else if (vKind < 1.5) {
     // Razor-sharp stretched molten spark needle instead of soft fuzzy dot!
@@ -508,7 +510,10 @@ export class WebGLConvoyRenderer {
   constructor(glCanvas: HTMLCanvasElement, fxCanvas: HTMLCanvasElement) {
     this.glCanvas = glCanvas;
     this.fxCanvas = fxCanvas;
-    this.fxCtx = fxCanvas.getContext('2d', { alpha: true, desynchronized: true });
+    // IMPORTANT: NEVER pass desynchronized:true on an alpha 2D canvas stacked over WebGL2!
+    // On Android 16 / Chromium WebView (MT6768 / Mali-G52) at native 720x1600, desynchronized:true
+    // causes SurfaceFlinger to tear or drop the overlay layer mid-draw (hiding damage numbers!).
+    this.fxCtx = fxCanvas.getContext('2d', { alpha: true });
     this.initWebGL();
   }
 
@@ -660,8 +665,10 @@ export class WebGLConvoyRenderer {
 
   /** Applies Android hardware thermal throttling cap cleanly before frames drop. */
   setThermalQualityCap(tier: 'HIGH' | 'BALANCED' | 'ECO'): void {
+    const nextCap = tier === 'ECO' ? 1.15 : tier === 'BALANCED' ? 1.5 : 2.0;
+    if (this.qualityTier === tier && this.maxDprCap === nextCap) return;
     this.qualityTier = tier;
-    this.maxDprCap = tier === 'ECO' ? 1.15 : tier === 'BALANCED' ? 1.5 : 2.0;
+    this.maxDprCap = nextCap;
     this.resize(this.lastCssW, this.lastCssH);
   }
 
@@ -718,6 +725,12 @@ export class WebGLConvoyRenderer {
 
   render(snap: CombatSnapshot, run: ActiveRunState, theme: ThemeMode): void {
     if (!this.ready || !this.atlas) return;
+    // Keep canvas backing size locked if Android layout/insets changed after mount
+    const cw = this.glCanvas.clientWidth;
+    const ch = this.glCanvas.clientHeight;
+    if (cw > 0 && ch > 0 && (Math.abs(cw - this.lastCssW) > 1 || Math.abs(ch - this.lastCssH) > 1)) {
+      this.resize(cw, ch);
+    }
     const isDark = theme === 'dark';
     const biome = BIOMES[run.biomeIndex % BIOMES.length];
     const loco = LOCOMOTIVE_BY_ID[run.locomotiveId];
@@ -1324,6 +1337,7 @@ export class WebGLConvoyRenderer {
         if (p.kind === 'mirror') {
           const tx = p.x - p.vx * 0.056;
           const ty = p.y - p.vy * 0.056;
+          ctx.save();
           ctx.lineCap = 'round';
           ctx.strokeStyle = 'rgba(255, 174, 34, 0.56)';
           ctx.lineWidth = 7.5;
@@ -1337,6 +1351,7 @@ export class WebGLConvoyRenderer {
           ctx.moveTo(tx, ty);
           ctx.lineTo(p.x, p.y);
           ctx.stroke();
+          ctx.restore();
         } else if (p.kind === 'mortar') {
           const arc = Math.sin(Math.min(1, p.life / p.maxLife) * Math.PI) * 34;
           // Crisp 3D ground shadow beneath high-arcing mortar shell
@@ -1619,20 +1634,26 @@ export class WebGLConvoyRenderer {
       }
     }
 
-    // 8. Vivid Floating Hit Damage Numbers & Combat Popups (elastic bounce + thick dark outline!)
+    // 8. Vivid Unmissable Floating Hit Damage Numbers & Combat Popups (clamped inside visible arena!)
+    ctx.globalAlpha = 1.0;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     for (const c of snap.callouts) {
       const t = Math.min(1, c.age / c.life);
-      const pop = t < 0.14 ? 0.65 + (t / 0.14) * 0.62 : 1.27 - Math.min(0.27, (t - 0.14) * 0.55);
-      const alpha = t < 0.68 ? 1.0 : Math.max(0, 1 - (t - 0.68) / 0.32);
+      const pop = t < 0.14 ? 0.65 + (t / 0.14) * 0.68 : 1.33 - Math.min(0.30, (t - 0.14) * 0.55);
+      const alpha = t < 0.72 ? 1.0 : Math.max(0, 1 - (t - 0.72) / 0.28);
+      // Clamp cleanly so numbers NEVER hide under top HUD (y<136) or bottom cards (y>605) or screen edges!
+      const drawX = Math.max(38, Math.min(WORLD_W - 38, c.x));
+      const drawY = Math.max(136, Math.min(WORLD_H - 195, c.y));
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(c.x, c.y);
+      ctx.translate(drawX, drawY);
       ctx.scale(pop * c.scale, pop * c.scale);
-      ctx.font = '900 15.5px sans-serif';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(22, 10, 2, 0.96)';
-      ctx.lineWidth = 4.0;
+      ctx.font = '900 18.5px sans-serif';
+      ctx.strokeStyle = 'rgba(18, 8, 2, 0.98)';
+      ctx.lineWidth = 4.6;
       ctx.strokeText(c.text, 0, 0);
       ctx.fillStyle = c.color;
       ctx.fillText(c.text, 0, 0);
