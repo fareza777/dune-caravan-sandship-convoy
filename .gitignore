@@ -21,6 +21,11 @@ tools/blender/cache/
 tools/blender/renders/
 *.blend1
 
+# Heavy marketing raw captures & rendered MP4s (Remotion project & scripts are tracked!)
+marketing/raw_captures/
+marketing/remotion/public/
+marketing/playstore/*.mp4
+
 # OS / Editor
 .DS_Store
 Thumbs.db
