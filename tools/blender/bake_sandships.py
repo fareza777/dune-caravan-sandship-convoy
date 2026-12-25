@@ -45,7 +45,7 @@ def make_pbr_material(
     bump_strength: float = 0.14,
     emit_strength: float = 0.0,
     emit_color: tuple = (1.0, 0.65, 0.2),
-    pattern: str = "none",  # none | geometric_sail | planks | hammered | stone
+    pattern: str = "hammered",  # hammered | geometric_sail | planks | stone | tread | smooth
 ):
     if name in MAT_CACHE:
         return MAT_CACHE[name]
@@ -58,10 +58,10 @@ def make_pbr_material(
     nodes.clear()
 
     out = nodes.new("ShaderNodeOutputMaterial")
-    out.location = (700, 0)
+    out.location = (920, 0)
 
     bsdf = nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.location = (350, 0)
+    bsdf.location = (560, 0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
     if emit_strength > 0.0:
@@ -70,92 +70,246 @@ def make_pbr_material(
 
     # Texture coordinates
     texcoord = nodes.new("ShaderNodeTexCoord")
-    texcoord.location = (-800, 0)
+    texcoord.location = (-980, 0)
 
-    # Procedural color & height detail
+    # High-detail fine micro-grain noise (brushed metal, sand grit, hammered dimples)
     noise = nodes.new("ShaderNodeTexNoise")
-    noise.location = (-520, -140)
+    noise.location = (-680, -160)
     noise.inputs["Scale"].default_value = bump_scale
-    noise.inputs["Detail"].default_value = 6.0
-    noise.inputs["Roughness"].default_value = 0.6
+    noise.inputs["Detail"].default_value = 10.0
+    noise.inputs["Roughness"].default_value = 0.72
     links.new(texcoord.outputs["Object"], noise.inputs["Vector"])
 
-    # Color variation mix
-    c1 = (*base_color, 1.0)
-    c2 = (
-        max(0.0, base_color[0] * 0.78),
-        max(0.0, base_color[1] * 0.78),
-        max(0.0, base_color[2] * 0.78),
+    # Rich color contrast palette (bright burnished highlight vs deep oxidized patina/grime)
+    c_hi = (
+        min(1.0, base_color[0] * 1.12),
+        min(1.0, base_color[1] * 1.10),
+        min(1.0, base_color[2] * 1.08),
         1.0,
     )
+    c_lo = (
+        max(0.0, base_color[0] * 0.56),
+        max(0.0, base_color[1] * 0.52),
+        max(0.0, base_color[2] * 0.48),
+        1.0,
+    )
+    c_seam = (
+        max(0.0, base_color[0] * 0.24),
+        max(0.0, base_color[1] * 0.20),
+        max(0.0, base_color[2] * 0.16),
+        1.0,
+    )
+
     mix_col = nodes.new("ShaderNodeMix")
     mix_col.data_type = "RGBA"
-    mix_col.location = (-120, 180)
-    mix_col.inputs["A"].default_value = c1
-    mix_col.inputs["B"].default_value = c2
+    mix_col.location = (-160, 220)
+    mix_col.inputs["A"].default_value = c_lo
+    mix_col.inputs["B"].default_value = c_hi
 
     height_out = noise.outputs["Fac"]
+    raw_albedo = mix_col.outputs["Result"]
 
     if pattern == "geometric_sail":
-        # Pure geometric architectural checkerboard/octagonal weave for bleached linen sailcloth
+        # Pure geometric architectural Arabian lattice weave + linen thread grain (100% Prinsip Salaf!)
         vor = nodes.new("ShaderNodeTexVoronoi")
-        vor.location = (-520, 220)
+        vor.location = (-680, 260)
         vor.feature = "DISTANCE_TO_EDGE"
-        vor.inputs["Scale"].default_value = 7.5
-        vor.inputs["Randomness"].default_value = 0.0  # pure crisp geometric grid
+        vor.inputs["Scale"].default_value = 7.2
+        vor.inputs["Randomness"].default_value = 0.0
         links.new(texcoord.outputs["Object"], vor.inputs["Vector"])
 
         ramp = nodes.new("ShaderNodeValToRGB")
-        ramp.location = (-320, 220)
-        ramp.color_ramp.elements[0].position = 0.04
-        ramp.color_ramp.elements[0].color = (0.76, 0.45, 0.18, 1.0)  # warm copper trim line
-        ramp.color_ramp.elements[1].position = 0.14
-        ramp.color_ramp.elements[1].color = c1
+        ramp.location = (-400, 260)
+        ramp.color_ramp.elements[0].position = 0.035
+        ramp.color_ramp.elements[0].color = (0.72, 0.36, 0.12, 1.0)  # deep copper geometric trim
+        el_mid = ramp.color_ramp.elements.new(0.095)
+        el_mid.color = (0.14, 0.56, 0.56, 1.0)  # oasis-teal geometric accent
+        ramp.color_ramp.elements[2].position = 0.16
+        ramp.color_ramp.elements[2].color = (*base_color, 1.0)
         links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
-        links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-        albedo_socket = ramp.outputs["Color"]
+
+        # Add subtle linen weave height
+        mix_h = nodes.new("ShaderNodeMath")
+        mix_h.operation = "MULTIPLY_ADD"
+        mix_h.location = (-180, -140)
+        mix_h.inputs[1].default_value = 0.65
+        links.new(vor.outputs["Distance"], mix_h.inputs[0])
+        links.new(noise.outputs["Fac"], mix_h.inputs[2])
+        height_out = mix_h.outputs["Value"]
+        raw_albedo = ramp.outputs["Color"]
+
+    elif pattern == "hammered":
+        # Riveted/seamed armor plating + hammered dimples + crisp metallic edge variation
+        vor_panel = nodes.new("ShaderNodeTexVoronoi")
+        vor_panel.location = (-680, 240)
+        vor_panel.feature = "DISTANCE_TO_EDGE"
+        vor_panel.inputs["Scale"].default_value = 3.8
+        vor_panel.inputs["Randomness"].default_value = 0.06
+        links.new(texcoord.outputs["Object"], vor_panel.inputs["Vector"])
+
+        seam_ramp = nodes.new("ShaderNodeValToRGB")
+        seam_ramp.location = (-440, 240)
+        seam_ramp.color_ramp.elements[0].position = 0.025
+        seam_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)  # crisp dark armor plate seam
+        seam_ramp.color_ramp.elements[1].position = 0.085
+        seam_ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+        links.new(vor_panel.outputs["Distance"], seam_ramp.inputs["Fac"])
+
+        # Mix base grain (c_lo..c_hi), then darken plate seams cleanly
+        links.new(noise.outputs["Fac"], mix_col.inputs["Factor"])
+        mix_seam = nodes.new("ShaderNodeMix")
+        mix_seam.data_type = "RGBA"
+        mix_seam.location = (40, 220)
+        mix_seam.inputs["A"].default_value = c_seam
+        links.new(seam_ramp.outputs["Color"], mix_seam.inputs["Factor"])
+        links.new(mix_col.outputs["Result"], mix_seam.inputs["B"])
+        raw_albedo = mix_seam.outputs["Result"]
+
+        # Combine crisp seam groove + fine hammered dimples into bump height
+        h_mix = nodes.new("ShaderNodeMath")
+        h_mix.operation = "MULTIPLY_ADD"
+        h_mix.location = (-160, -140)
+        h_mix.inputs[1].default_value = 0.55
+        links.new(seam_ramp.outputs["Color"], h_mix.inputs[0])
+        links.new(noise.outputs["Fac"], h_mix.inputs[2])
+        height_out = h_mix.outputs["Value"]
+
     elif pattern == "planks":
+        # Crisp cedar deck planking with dark caulk seams & organic wood grain
+        brick = nodes.new("ShaderNodeTexBrick")
+        brick.location = (-680, 260)
+        brick.offset = 0.5
+        brick.inputs["Scale"].default_value = 4.6
+        brick.inputs["Mortar Size"].default_value = 0.028
+        brick.inputs["Mortar Smooth"].default_value = 0.08
+        brick.inputs["Brick Width"].default_value = 0.34
+        brick.inputs["Row Height"].default_value = 1.45
+        brick.inputs["Color1"].default_value = c_hi
+        brick.inputs["Color2"].default_value = c_lo
+        brick.inputs["Mortar"].default_value = c_seam
+        links.new(texcoord.outputs["Object"], brick.inputs["Vector"])
+
         wave = nodes.new("ShaderNodeTexWave")
-        wave.location = (-520, 200)
+        wave.location = (-680, 40)
         wave.wave_type = "BANDS"
         wave.bands_direction = "X"
-        wave.inputs["Scale"].default_value = 5.5
-        wave.inputs["Distortion"].default_value = 1.4
+        wave.inputs["Scale"].default_value = 8.0
+        wave.inputs["Distortion"].default_value = 2.6
         links.new(texcoord.outputs["Object"], wave.inputs["Vector"])
-        links.new(wave.outputs["Fac"], mix_col.inputs["Factor"])
-        links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
-        albedo_socket = mix_col.outputs["Result"]
-        height_out = wave.outputs["Fac"]
+
+        mix_grain = nodes.new("ShaderNodeMix")
+        mix_grain.data_type = "RGBA"
+        mix_grain.blend_type = "MULTIPLY"
+        mix_grain.location = (-180, 240)
+        mix_grain.inputs["Factor"].default_value = 0.28
+        links.new(brick.outputs["Color"], mix_grain.inputs["A"])
+        links.new(wave.outputs["Color"], mix_grain.inputs["B"])
+        raw_albedo = mix_grain.outputs["Result"]
+
+        h_mix = nodes.new("ShaderNodeMath")
+        h_mix.operation = "MULTIPLY_ADD"
+        h_mix.location = (-160, -140)
+        h_mix.inputs[1].default_value = 0.72
+        links.new(brick.outputs["Fac"], h_mix.inputs[0])
+        links.new(wave.outputs["Fac"], h_mix.inputs[2])
+        height_out = h_mix.outputs["Value"]
+
     elif pattern == "stone":
+        # Carved sandstone strata + weathered desert rock fracture fissures (zero plastic smoothness!)
         wave = nodes.new("ShaderNodeTexWave")
-        wave.location = (-520, 200)
+        wave.location = (-680, 280)
         wave.wave_type = "BANDS"
         wave.bands_direction = "Z"
-        wave.inputs["Scale"].default_value = 4.2
-        wave.inputs["Distortion"].default_value = 3.2
+        wave.inputs["Scale"].default_value = 5.4
+        wave.inputs["Distortion"].default_value = 4.2
+        wave.inputs["Detail"].default_value = 6.0
+        links.new(texcoord.outputs["Object"], wave.inputs["Vector"])
+
+        vor_crack = nodes.new("ShaderNodeTexVoronoi")
+        vor_crack.location = (-680, 40)
+        vor_crack.feature = "DISTANCE_TO_EDGE"
+        vor_crack.inputs["Scale"].default_value = 3.2
+        vor_crack.inputs["Randomness"].default_value = 0.65
+        links.new(texcoord.outputs["Object"], vor_crack.inputs["Vector"])
+
+        crack_ramp = nodes.new("ShaderNodeValToRGB")
+        crack_ramp.location = (-440, 40)
+        crack_ramp.color_ramp.elements[0].position = 0.02
+        crack_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+        crack_ramp.color_ramp.elements[1].position = 0.12
+        crack_ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+        links.new(vor_crack.outputs["Distance"], crack_ramp.inputs["Fac"])
+
+        links.new(wave.outputs["Fac"], mix_col.inputs["Factor"])
+        mix_crack = nodes.new("ShaderNodeMix")
+        mix_crack.data_type = "RGBA"
+        mix_crack.location = (40, 220)
+        mix_crack.inputs["A"].default_value = c_seam
+        links.new(crack_ramp.outputs["Color"], mix_crack.inputs["Factor"])
+        links.new(mix_col.outputs["Result"], mix_crack.inputs["B"])
+        raw_albedo = mix_crack.outputs["Result"]
+
+        h_mix = nodes.new("ShaderNodeMath")
+        h_mix.operation = "MULTIPLY_ADD"
+        h_mix.location = (-160, -140)
+        h_mix.inputs[1].default_value = 0.60
+        links.new(crack_ramp.outputs["Color"], h_mix.inputs[0])
+        links.new(wave.outputs["Fac"], h_mix.inputs[2])
+        height_out = h_mix.outputs["Value"]
+
+    elif pattern == "tread":
+        # Heavy metallic track link ribs with sand-grit recesses
+        wave = nodes.new("ShaderNodeTexWave")
+        wave.location = (-680, 220)
+        wave.wave_type = "BANDS"
+        wave.bands_direction = "Y"
+        wave.inputs["Scale"].default_value = 14.0
+        wave.inputs["Distortion"].default_value = 0.4
         links.new(texcoord.outputs["Object"], wave.inputs["Vector"])
         links.new(wave.outputs["Fac"], mix_col.inputs["Factor"])
-        links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
-        albedo_socket = mix_col.outputs["Result"]
+        raw_albedo = mix_col.outputs["Result"]
         height_out = wave.outputs["Fac"]
+
     else:
         links.new(noise.outputs["Fac"], mix_col.inputs["Factor"])
-        links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
-        albedo_socket = mix_col.outputs["Result"]
+        raw_albedo = mix_col.outputs["Result"]
 
-    # Bump node for hammered copper / riveted relief
+    # Crisp Cavity Ambient Occlusion baked right into Albedo so joints, rivets & turrets POP!
+    cavity_ao = nodes.new("ShaderNodeAmbientOcclusion")
+    cavity_ao.samples = 16
+    cavity_ao.location = (40, 420)
+    cavity_ao.inputs["Distance"].default_value = 0.45
+
+    ao_contrast = nodes.new("ShaderNodeValToRGB")
+    ao_contrast.location = (220, 420)
+    ao_contrast.color_ramp.elements[0].position = 0.18
+    ao_contrast.color_ramp.elements[0].color = (0.28, 0.24, 0.20, 1.0)
+    ao_contrast.color_ramp.elements[1].position = 0.92
+    ao_contrast.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+    links.new(cavity_ao.outputs["AO"], ao_contrast.inputs["Fac"])
+
+    albedo_with_ao = nodes.new("ShaderNodeMix")
+    albedo_with_ao.data_type = "RGBA"
+    albedo_with_ao.blend_type = "MULTIPLY"
+    albedo_with_ao.location = (340, 220)
+    albedo_with_ao.inputs["Factor"].default_value = 0.0 if emit_strength > 0.5 else 0.72
+    links.new(raw_albedo, albedo_with_ao.inputs["A"])
+    links.new(ao_contrast.outputs["Color"], albedo_with_ao.inputs["B"])
+    links.new(albedo_with_ao.outputs["Result"], bsdf.inputs["Base Color"])
+
+    # Strong crisp Bump node for hammered copper / riveted armor seams / stone fissures
     bump = nodes.new("ShaderNodeBump")
-    bump.location = (60, -140)
+    bump.location = (180, -140)
     bump.inputs["Strength"].default_value = bump_strength
-    bump.inputs["Distance"].default_value = 0.05
+    bump.inputs["Distance"].default_value = 0.032
     links.new(height_out, bump.inputs["Height"])
     links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
-    # Slight roughness variation
+    # Crisp roughness variation so wear catches bright glints
     rough_map = nodes.new("ShaderNodeMapRange")
-    rough_map.location = (60, 40)
-    rough_map.inputs["To Min"].default_value = max(0.08, roughness - 0.12)
-    rough_map.inputs["To Max"].default_value = min(0.96, roughness + 0.12)
+    rough_map.location = (180, 40)
+    rough_map.inputs["To Min"].default_value = max(0.08, roughness - 0.16)
+    rough_map.inputs["To Max"].default_value = min(0.95, roughness + 0.14)
     links.new(noise.outputs["Fac"], rough_map.inputs["Value"])
     links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
 
@@ -164,37 +318,37 @@ def make_pbr_material(
     # --- AOV 1: Bumped World Normal encoded to [0, 1] RGB ---
     vec_mul = nodes.new("ShaderNodeVectorMath")
     vec_mul.operation = "MULTIPLY_ADD"
-    vec_mul.location = (350, -280)
+    vec_mul.location = (520, -280)
     vec_mul.inputs[1].default_value = (0.5, 0.5, 0.5)
     vec_mul.inputs[2].default_value = (0.5, 0.5, 0.5)
     links.new(bump.outputs["Normal"], vec_mul.inputs[0])
 
     aov_norm = nodes.new("ShaderNodeOutputAOV")
     aov_norm.aov_name = "AOV_Normal"
-    aov_norm.location = (650, -280)
+    aov_norm.location = (820, -280)
     links.new(vec_mul.outputs["Vector"], aov_norm.inputs["Color"])
 
     # --- AOV 2: Raytraced Ambient Occlusion ---
     ao_node = nodes.new("ShaderNodeAmbientOcclusion")
     ao_node.samples = 16
-    ao_node.location = (350, -460)
-    ao_node.inputs["Distance"].default_value = 1.6
+    ao_node.location = (520, -460)
+    ao_node.inputs["Distance"].default_value = 1.4
 
     aov_ao = nodes.new("ShaderNodeOutputAOV")
     aov_ao.aov_name = "AOV_AO"
-    aov_ao.location = (650, -460)
+    aov_ao.location = (820, -460)
     links.new(ao_node.outputs["AO"], aov_ao.inputs["Value"])
 
     # --- AOV 3: PBR Mask (R=Roughness, G=Metallic, B=Emissive Glow Mask) ---
     comb_mask = nodes.new("ShaderNodeCombineColor")
-    comb_mask.location = (350, -640)
+    comb_mask.location = (520, -640)
     links.new(rough_map.outputs["Result"], comb_mask.inputs["Red"])
     comb_mask.inputs["Green"].default_value = metallic
     comb_mask.inputs["Blue"].default_value = min(1.0, emit_strength / 2.5)
 
     aov_mask = nodes.new("ShaderNodeOutputAOV")
     aov_mask.aov_name = "AOV_Mask"
-    aov_mask.location = (650, -640)
+    aov_mask.location = (820, -640)
     links.new(comb_mask.outputs["Color"], aov_mask.inputs["Color"])
 
     MAT_CACHE[name] = mat
@@ -203,22 +357,22 @@ def make_pbr_material(
 
 def get_palette():
     return {
-        "copper": make_pbr_material("Copper", (0.76, 0.36, 0.16), metallic=0.88, roughness=0.30, bump_scale=24.0, bump_strength=0.18),
-        "brass": make_pbr_material("Brass", (0.85, 0.62, 0.22), metallic=0.92, roughness=0.25, bump_scale=28.0, bump_strength=0.14),
-        "bronze_dark": make_pbr_material("BronzeDark", (0.40, 0.24, 0.12), metallic=0.82, roughness=0.40, bump_scale=20.0, bump_strength=0.20),
-        "iron": make_pbr_material("Iron", (0.24, 0.25, 0.28), metallic=0.85, roughness=0.44, bump_scale=22.0, bump_strength=0.22),
-        "tread": make_pbr_material("Tread", (0.14, 0.13, 0.12), metallic=0.45, roughness=0.68, bump_scale=30.0, bump_strength=0.25),
-        "alabaster": make_pbr_material("Alabaster", (0.91, 0.84, 0.71), metallic=0.04, roughness=0.66, bump_scale=16.0, bump_strength=0.12, pattern="stone"),
-        "sandstone": make_pbr_material("Sandstone", (0.80, 0.61, 0.37), metallic=0.0, roughness=0.78, bump_scale=12.0, bump_strength=0.24, pattern="stone"),
-        "red_rock": make_pbr_material("RedRock", (0.68, 0.32, 0.17), metallic=0.0, roughness=0.82, bump_scale=10.0, bump_strength=0.28, pattern="stone"),
-        "cedar": make_pbr_material("Cedar", (0.44, 0.24, 0.11), metallic=0.0, roughness=0.64, bump_scale=14.0, bump_strength=0.16, pattern="planks"),
-        "sail": make_pbr_material("Sailcloth", (0.96, 0.92, 0.83), metallic=0.02, roughness=0.72, bump_scale=18.0, bump_strength=0.08, pattern="geometric_sail"),
-        "teal_water": make_pbr_material("TealWater", (0.10, 0.56, 0.58), metallic=0.20, roughness=0.14, bump_scale=10.0, bump_strength=0.06, emit_strength=0.35, emit_color=(0.15, 0.72, 0.72)),
-        "lantern": make_pbr_material("Lantern", (1.0, 0.74, 0.25), metallic=0.10, roughness=0.15, bump_scale=8.0, bump_strength=0.02, emit_strength=2.5, emit_color=(1.0, 0.68, 0.20)),
-        "mirror": make_pbr_material("SolarMirror", (0.95, 0.88, 0.68), metallic=0.98, roughness=0.08, bump_scale=32.0, bump_strength=0.04, emit_strength=0.45, emit_color=(1.0, 0.90, 0.62)),
-        "enemy_steel": make_pbr_material("EnemySteel", (0.20, 0.19, 0.22), metallic=0.86, roughness=0.38, bump_scale=22.0, bump_strength=0.22),
-        "enemy_crimson": make_pbr_material("EnemyCrimson", (0.64, 0.17, 0.12), metallic=0.55, roughness=0.36, bump_scale=20.0, bump_strength=0.18),
-        "enemy_furnace": make_pbr_material("EnemyFurnace", (1.0, 0.36, 0.08), metallic=0.1, roughness=0.2, bump_scale=12.0, bump_strength=0.05, emit_strength=2.4, emit_color=(1.0, 0.32, 0.06)),
+        "copper": make_pbr_material("Copper", (0.78, 0.35, 0.14), metallic=0.88, roughness=0.28, bump_scale=28.0, bump_strength=0.44, pattern="hammered"),
+        "brass": make_pbr_material("Brass", (0.88, 0.64, 0.20), metallic=0.92, roughness=0.22, bump_scale=32.0, bump_strength=0.38, pattern="hammered"),
+        "bronze_dark": make_pbr_material("BronzeDark", (0.36, 0.21, 0.10), metallic=0.84, roughness=0.36, bump_scale=26.0, bump_strength=0.46, pattern="hammered"),
+        "iron": make_pbr_material("Iron", (0.23, 0.25, 0.29), metallic=0.86, roughness=0.40, bump_scale=28.0, bump_strength=0.48, pattern="hammered"),
+        "tread": make_pbr_material("Tread", (0.14, 0.13, 0.12), metallic=0.52, roughness=0.64, bump_scale=34.0, bump_strength=0.54, pattern="tread"),
+        "alabaster": make_pbr_material("Alabaster", (0.89, 0.80, 0.66), metallic=0.04, roughness=0.62, bump_scale=20.0, bump_strength=0.42, pattern="stone"),
+        "sandstone": make_pbr_material("Sandstone", (0.76, 0.54, 0.31), metallic=0.0, roughness=0.76, bump_scale=16.0, bump_strength=0.58, pattern="stone"),
+        "red_rock": make_pbr_material("RedRock", (0.64, 0.27, 0.13), metallic=0.0, roughness=0.80, bump_scale=14.0, bump_strength=0.62, pattern="stone"),
+        "cedar": make_pbr_material("Cedar", (0.44, 0.22, 0.09), metallic=0.0, roughness=0.60, bump_scale=18.0, bump_strength=0.44, pattern="planks"),
+        "sail": make_pbr_material("Sailcloth", (0.96, 0.91, 0.81), metallic=0.02, roughness=0.70, bump_scale=24.0, bump_strength=0.22, pattern="geometric_sail"),
+        "teal_water": make_pbr_material("TealWater", (0.08, 0.58, 0.60), metallic=0.22, roughness=0.12, bump_scale=16.0, bump_strength=0.14, emit_strength=0.40, emit_color=(0.14, 0.76, 0.76), pattern="smooth"),
+        "lantern": make_pbr_material("Lantern", (1.0, 0.74, 0.24), metallic=0.10, roughness=0.14, bump_scale=10.0, bump_strength=0.04, emit_strength=2.6, emit_color=(1.0, 0.68, 0.20), pattern="smooth"),
+        "mirror": make_pbr_material("SolarMirror", (0.96, 0.89, 0.68), metallic=0.98, roughness=0.08, bump_scale=32.0, bump_strength=0.06, emit_strength=0.48, emit_color=(1.0, 0.90, 0.62), pattern="smooth"),
+        "enemy_steel": make_pbr_material("EnemySteel", (0.18, 0.18, 0.22), metallic=0.88, roughness=0.34, bump_scale=28.0, bump_strength=0.52, pattern="hammered"),
+        "enemy_crimson": make_pbr_material("EnemyCrimson", (0.64, 0.14, 0.09), metallic=0.62, roughness=0.32, bump_scale=26.0, bump_strength=0.44, pattern="hammered"),
+        "enemy_furnace": make_pbr_material("EnemyFurnace", (1.0, 0.36, 0.08), metallic=0.1, roughness=0.2, bump_scale=12.0, bump_strength=0.05, emit_strength=2.5, emit_color=(1.0, 0.32, 0.06), pattern="smooth"),
     }
 
 
@@ -666,10 +820,14 @@ def build_boss_dreadnought(col, pal):
 
 # --- Desert Environment Props (3D Baked) ---
 def build_prop_mesa(col, pal):
-    """Stratified sunlit sandstone desert mesa."""
-    add_cyl(col, "MesaBase", (0, 0, 0.34), 1.38, 0.68, pal["sandstone"], radius2=1.12, segs=9)
-    add_cyl(col, "MesaMid", (0.10, -0.06, 0.84), 1.05, 0.44, pal["red_rock"], radius2=0.86, segs=8)
-    add_cyl(col, "MesaCap", (0.06, -0.04, 1.18), 0.84, 0.28, pal["alabaster"], radius2=0.76, segs=7)
+    """Craggy wind-carved stratified sandstone desert mesa with rocky outcrops."""
+    add_cyl(col, "MesaBase", (0, 0, 0.30), 1.42, 0.60, pal["sandstone"], radius2=1.16, segs=9)
+    add_cyl(col, "MesaMid", (0.08, -0.06, 0.76), 1.08, 0.42, pal["red_rock"], radius2=0.88, segs=8)
+    add_cyl(col, "MesaCap", (0.04, -0.04, 1.08), 0.84, 0.24, pal["sandstone"], radius2=0.72, segs=7)
+    add_box(col, "CapRidgeA", (-0.18, 0.12, 1.24), (0.62, 0.44, 0.22), pal["red_rock"], rot=(0.06, -0.08, 0.45), bevel=0.06)
+    add_box(col, "CapRidgeB", (0.24, -0.18, 1.20), (0.48, 0.38, 0.18), pal["alabaster"], rot=(-0.05, 0.07, -0.35), bevel=0.05)
+    add_box(col, "BaseBoulderA", (-1.05, -0.52, 0.22), (0.46, 0.42, 0.36), pal["red_rock"], rot=(0.12, 0.18, 0.7), bevel=0.07)
+    add_box(col, "BaseBoulderB", (0.98, 0.54, 0.20), (0.40, 0.36, 0.30), pal["sandstone"], rot=(-0.10, -0.12, -0.5), bevel=0.06)
 
 
 def build_prop_spire(col, pal):
@@ -688,43 +846,47 @@ def build_prop_ruin_wall(col, pal):
     add_box(col, "BrassInlay", (0, 0, 1.31), (1.92, 0.20, 0.06), pal["brass"], bevel=0.01)
 
 
+# v3.3 Ultra-Sharp High-Res Cells (fills 100% of 2048x2048 atlas — 2.25x more pixels per sprite!)
 ASSETS = [
-    ("loco_rammer", build_loco_rammer, 256, 3.6),
-    ("loco_glider", build_loco_glider, 256, 3.6),
-    ("loco_solar", build_loco_solar, 256, 3.6),
-    ("loco_hauler", build_loco_hauler, 256, 3.6),
-    ("loco_siege", build_loco_siege, 256, 3.6),
-    ("car_boiler", build_car_boiler, 256, 3.1),
-    ("car_sail", build_car_sail, 256, 3.2),
-    ("car_cistern", build_car_cistern, 256, 3.1),
-    ("car_artillery", build_car_artillery, 256, 3.1),
-    ("car_vault", build_car_vault, 256, 3.1),
-    ("car_booster", build_car_booster, 256, 3.1),
-    ("turret_ballista", build_turret_ballista, 192, 2.3),
-    ("turret_blaster", build_turret_blaster, 192, 2.3),
-    ("turret_mortar", build_turret_mortar, 192, 2.3),
-    ("turret_mirror", build_turret_mirror, 192, 2.3),
-    ("enemy_skiff", build_enemy_skiff, 256, 2.8),
-    ("enemy_driller", build_enemy_driller, 256, 3.2),
-    ("enemy_guntruck", build_enemy_guntruck, 256, 3.1),
-    ("enemy_mortar_rig", build_enemy_mortar_rig, 256, 3.2),
-    ("boss_dreadnought", build_boss_dreadnought, 384, 5.4),
-    ("prop_mesa", build_prop_mesa, 256, 3.4),
-    ("prop_spire", build_prop_spire, 256, 3.2),
-    ("prop_ruin_wall", build_prop_ruin_wall, 256, 3.2),
+    ("loco_rammer", build_loco_rammer, 384, 3.6),
+    ("loco_glider", build_loco_glider, 384, 3.6),
+    ("loco_solar", build_loco_solar, 384, 3.6),
+    ("loco_hauler", build_loco_hauler, 384, 3.6),
+    ("loco_siege", build_loco_siege, 384, 3.6),
+    ("car_boiler", build_car_boiler, 384, 3.1),
+    ("car_sail", build_car_sail, 384, 3.2),
+    ("car_cistern", build_car_cistern, 384, 3.1),
+    ("car_artillery", build_car_artillery, 384, 3.1),
+    ("car_vault", build_car_vault, 384, 3.1),
+    ("car_booster", build_car_booster, 384, 3.1),
+    ("turret_ballista", build_turret_ballista, 288, 2.3),
+    ("turret_blaster", build_turret_blaster, 288, 2.3),
+    ("turret_mortar", build_turret_mortar, 288, 2.3),
+    ("turret_mirror", build_turret_mirror, 288, 2.3),
+    ("enemy_skiff", build_enemy_skiff, 384, 2.8),
+    ("enemy_driller", build_enemy_driller, 384, 3.2),
+    ("enemy_guntruck", build_enemy_guntruck, 384, 3.1),
+    ("enemy_mortar_rig", build_enemy_mortar_rig, 384, 3.2),
+    ("boss_dreadnought", build_boss_dreadnought, 512, 5.4),
+    ("prop_mesa", build_prop_mesa, 384, 3.4),
+    ("prop_spire", build_prop_spire, 384, 3.2),
+    ("prop_ruin_wall", build_prop_ruin_wall, 384, 3.2),
 ]
 
 
 # ---------------------------------------------------------------------------
-# Cycles Single-Pass 4-Channel PBR Scene & Compositor Setup
+# Cycles Single-Pass 4-Channel PBR Scene & Compositor Setup (Razor-Sharp, ZERO OIDN blur!)
 # ---------------------------------------------------------------------------
 def configure_render_scene(res: int, ortho_scale: float, asset_id: str):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 20
+    scene.cycles.samples = 36
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.use_denoising = True
+    scene.cycles.adaptive_threshold = 0.015
+    scene.cycles.use_denoising = False  # ZERO OIDN smear on fine rivets, seams & sandstone strata!
+    scene.cycles.pixel_filter_type = "BLACKMAN_HARRIS"
+    scene.cycles.filter_width = 1.05
     scene.cycles.max_bounces = 4
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 2
@@ -740,7 +902,7 @@ def configure_render_scene(res: int, ortho_scale: float, asset_id: str):
     # Standard color management so Albedo is crisp & vibrant (not muddy Filmic)
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-    scene.view_settings.exposure = 0.05
+    scene.view_settings.exposure = 0.08
 
     # Clean warm desert studio world lighting (neutral-warm sunlight so WebGL2 normal lighting adds real-time directional sheen!)
     world = bpy.data.worlds.new("DesertStudio")
@@ -749,21 +911,21 @@ def configure_render_scene(res: int, ortho_scale: float, asset_id: str):
     wnodes = world.node_tree.nodes
     bg = wnodes.get("Background")
     if bg:
-        bg.inputs["Color"].default_value = (0.98, 0.93, 0.84, 1.0)
-        bg.inputs["Strength"].default_value = 0.85
+        bg.inputs["Color"].default_value = (0.98, 0.92, 0.82, 1.0)
+        bg.inputs["Strength"].default_value = 0.72
 
-    # Soft studio sun + fill so albedo has sculptural depth before WebGL2 normal-map specular enhancement
+    # Crisp desert KeySun (4.5 deg sharp shadows so rivets, sprockets & deck seams pop razor-sharp!)
     sun_data = bpy.data.lights.new("KeySun", type="SUN")
-    sun_data.energy = 2.6
-    sun_data.color = (1.0, 0.94, 0.82)
-    sun_data.angle = math.radians(14)
+    sun_data.energy = 3.1
+    sun_data.color = (1.0, 0.93, 0.80)
+    sun_data.angle = math.radians(4.5)
     sun_obj = bpy.data.objects.new("KeySun", sun_data)
     sun_obj.rotation_euler = (math.radians(34), math.radians(-22), math.radians(28))
     scene.collection.objects.link(sun_obj)
 
     fill_data = bpy.data.lights.new("TealFill", type="SUN")
-    fill_data.energy = 0.75
-    fill_data.color = (0.76, 0.92, 0.96)
+    fill_data.energy = 0.68
+    fill_data.color = (0.72, 0.90, 0.96)
     fill_obj = bpy.data.objects.new("TealFill", fill_data)
     fill_obj.rotation_euler = (math.radians(-30), math.radians(35), math.radians(-140))
     scene.collection.objects.link(fill_obj)

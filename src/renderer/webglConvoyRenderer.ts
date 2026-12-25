@@ -91,7 +91,7 @@ void main() {
   // World-scrolling organic Saharan barchan dunes using exact analytical derivatives (ZERO grid artifacts!)
   vec2 wp = vec2(uv.x * 2.25, uv.y * 3.9 + uScroll * 0.0064);
 
-  // Primary sweeping crescent dune swell + soft domain warp (ultra-fast 2 analytical octaves for <1.5ms Mali-G52!)
+  // Primary sweeping crescent dune swell + soft domain warp (ultra-fast 2 analytical octaves for <2ms Mali-G52!)
   vec3 wA = noised(wp * 0.65);
   vec2 warped = wp + vec2(wA.x - 0.5, wA.y * 0.35) * 1.1;
   vec3 d1 = noised(warped * vec2(0.95, 1.38));
@@ -99,44 +99,72 @@ void main() {
   float h = clamp(d1.x * 0.78 + wA.x * 0.22, 0.0, 1.0);
   vec2 slope = d1.yz * 0.82 + wA.yz * 0.18;
 
-  vec3 duneN = normalize(vec3(-slope.x * 2.2, -slope.y * 2.2, 1.0));
+  vec3 duneN = normalize(vec3(-slope.x * 2.45, -slope.y * 2.45, 1.0));
   vec3 sunDir = normalize(mix(vec3(-0.58, 0.42, 0.70), vec3(0.45, 0.40, 0.80), uDarkMode));
   float ndl = clamp(dot(duneN, sunDir) * 0.5 + 0.5, 0.0, 1.0);
 
-  float fineRipple = sin(wp.y * 44.0 + wp.x * 13.0 * cos(uWindAngle) + wA.x * 7.0) * 0.5 + 0.5;
-  vec3 col = mix(uSandShadow, uSandLight, smoothstep(0.16, 0.86, ndl * 0.68 + h * 0.32));
-  col += (fineRipple - 0.5) * (uDarkMode > 0.5 ? 0.020 : 0.036);
+  // Crisp asymmetric wind-carved sand-ripple ridges (sharp sunlit crest + shadow trough, ZERO blurry sine!)
+  float ripPhase = wp.y * 54.0 + wp.x * 15.0 * cos(uWindAngle) + wA.x * 7.8;
+  float ripWave = 1.0 - abs(sin(ripPhase));
+  float sharpRipple = ripWave * ripWave;
+  float crossRip = sin(wp.y * 112.0 - wp.x * 28.0 + wA.y * 5.0) * 0.5 + 0.5;
 
-  float crest = smoothstep(0.68, 0.96, ndl * h);
+  // World-locked fine quartz sand grain + subtle sunlit mica glints on dune crests (crisp, never noisy!)
+  vec2 grainCell = floor(vec2(uv.x * 340.0, uv.y * 680.0 + uScroll * 1.09));
+  float sandGrit = hash21(grainCell) - 0.5;
+  float coarseGrit = hash21(floor(grainCell * 0.35)) - 0.5;
+  float quartzSpark = step(0.9975, hash21(grainCell + vec2(17.3, 41.9))) * smoothstep(0.66, 0.95, ndl);
+
+  vec3 col = mix(uSandShadow, uSandLight, smoothstep(0.14, 0.86, ndl * 0.70 + h * 0.30));
+  col += (sharpRipple - 0.45) * (uDarkMode > 0.5 ? 0.036 : 0.062);
+  col += (crossRip - 0.5) * (uDarkMode > 0.5 ? 0.012 : 0.020);
+  col += (sandGrit * 0.036 + coarseGrit * 0.024) * (uDarkMode > 0.5 ? 0.65 : 1.0);
+
+  // Biome-specific crisp ground micro-details
+  if (uBiomeIdx < 0.5) {
+    // Salt Flats: crisp sun-baked alkali crust fissures + shimmering salt crystal specks
+    float crackA = abs(sin(wp.x * 8.5 + wA.x * 4.2));
+    float crackB = abs(sin(wp.y * 10.5 - wA.y * 3.6 + wp.x * 3.1));
+    float fissure = (1.0 - smoothstep(0.0, 0.055, min(crackA, crackB))) * smoothstep(0.28, 0.72, h);
+    col = mix(col, uSandShadow * 0.76, fissure * 0.28);
+  } else if (uBiomeIdx < 1.5) {
+    // Red Canyon: scattered sharp ironstone gravel pebbles
+    float pebble = step(0.986, hash21(floor(vec2(uv.x * 96.0, uv.y * 192.0 + uScroll * 0.31))));
+    col = mix(col, uSandShadow * 0.52, pebble * 0.55);
+  }
+
+  float crest = smoothstep(0.64, 0.95, ndl * h);
   crest *= crest;
-  vec3 glintTint = mix(vec3(1.0, 0.93, 0.76), vec3(0.44, 0.60, 0.88), uDarkMode);
-  col += glintTint * crest * (uDarkMode > 0.5 ? 0.16 : (uBiomeIdx < 0.5 ? 0.26 : 0.20));
+  vec3 glintTint = mix(vec3(1.0, 0.95, 0.80), vec3(0.48, 0.64, 0.92), uDarkMode);
+  col += glintTint * (crest * (uDarkMode > 0.5 ? 0.16 : (uBiomeIdx < 0.5 ? 0.26 : 0.22)) + quartzSpark * (uDarkMode > 0.5 ? 0.08 : 0.16));
 
   float edgeDist = min(uv.x, 1.0 - uv.x);
   float edgeMask = smoothstep(0.095, 0.02, edgeDist + (wA.x - 0.5) * 0.03);
 
   if (uBiomeIdx > 2.5) {
-    vec3 oasisWater = mix(vec3(0.12, 0.64, 0.66), vec3(0.07, 0.30, 0.40), uDarkMode);
-    float shimmer = 0.86 + 0.14 * sin(wp.y * 24.0 - uTime * 3.4);
-    col = mix(col, oasisWater * shimmer, edgeMask * 0.88);
+    vec3 oasisWater = mix(vec3(0.10, 0.66, 0.68), vec3(0.06, 0.32, 0.42), uDarkMode);
+    float caustic = pow(1.0 - abs(sin(wp.y * 30.0 - uTime * 3.8 + wp.x * 12.0)), 3.0);
+    col = mix(col, oasisWater + vec3(0.32, 0.58, 0.56) * caustic * 0.45, edgeMask * 0.90);
   } else if (uBiomeIdx > 1.5) {
-    vec3 basalt = mix(uSandShadow * 0.52, uSandShadow * 0.42, uDarkMode);
-    col = mix(col, basalt, edgeMask * 0.78);
-    float ember = step(0.9965, hash21(floor(vec2(uv.x * 58.0 + sin(uTime * 0.4), uv.y * 92.0 + uTime * 1.4))));
-    col += vec3(1.0, 0.45, 0.10) * ember * 0.82;
+    vec3 basalt = mix(uSandShadow * 0.48, uSandShadow * 0.38, uDarkMode);
+    col = mix(col, basalt, edgeMask * 0.82);
+    float ember = step(0.996, hash21(floor(vec2(uv.x * 64.0 + sin(uTime * 0.4), uv.y * 104.0 + uTime * 1.4))));
+    col += vec3(1.0, 0.48, 0.10) * ember * 0.88;
   } else if (uBiomeIdx > 0.5) {
-    vec3 canyonWall = mix(uSandShadow * 0.58, uSandShadow * 0.46, uDarkMode);
-    col = mix(col, canyonWall, edgeMask * 0.76);
+    vec3 canyonWall = mix(uSandShadow * 0.54, uSandShadow * 0.42, uDarkMode);
+    col = mix(col, canyonWall, edgeMask * 0.78);
     float shadowBand = smoothstep(0.30, 0.74, sin(uv.x * 2.1 + uv.y * 3.4 - uTime * 0.45 + wA.x * 1.3) * 0.5 + 0.5);
     col *= mix(0.80, 1.05, shadowBand);
   }
 
-  // Zero-exp() smoothstep caterpillar tread ruts trailing behind convoy lane!
+  // Crisp embossed serrated caterpillar tread ruts with subtle sunlit sand ridge rims!
   float trackDx = abs(abs(uv.x - uConvoyCenter.x) - 0.056);
-  float behindConvoy = smoothstep(uConvoyCenter.y + 0.02, uConvoyCenter.y - 0.07, uv.y);
-  float rut = smoothstep(0.022, 0.002, trackDx) * behindConvoy;
-  float cleats = 0.72 + 0.28 * sin(wp.y * 74.0);
-  col = mix(col, uSandShadow * 0.64, rut * cleats * 0.54);
+  float behindConvoy = smoothstep(uConvoyCenter.y + 0.015, uConvoyCenter.y - 0.055, uv.y);
+  float rutCore = smoothstep(0.017, 0.004, trackDx) * behindConvoy;
+  float rutRim = smoothstep(0.025, 0.018, trackDx) * smoothstep(0.011, 0.017, trackDx) * behindConvoy;
+  float cleats = 0.52 + 0.48 * step(0.45, fract(wp.y * 13.5));
+  col = mix(col, uSandShadow * 0.56, rutCore * cleats * 0.58);
+  col += uSandLight * rutRim * (uDarkMode > 0.5 ? 0.04 : 0.08);
 
   // Subtle carved guide tracks for 3 steering lanes (zero exp/pow!)
   float l0 = smoothstep(0.007, 0.0, abs(uv.x - 0.293));
@@ -224,60 +252,77 @@ uniform float uDamageFrac;
 uniform float uTime;
 
 void main() {
-  vec4 albedoSample = texture(uAlbedo, vUv);
-  if (albedoSample.a < 0.04) discard;
+  // Negative LOD bias (-0.65) prevents rotated mobile sprites from dropping into blurry mipmaps!
+  vec4 albedoSample = texture(uAlbedo, vUv, -0.65);
+  if (albedoSample.a < 0.05) discard;
 
   if (uIsShadow > 0.5) {
-    float sAlpha = albedoSample.a * (uDarkMode > 0.5 ? 0.50 : 0.34);
-    outColor = vec4(0.14, 0.08, 0.03, sAlpha);
+    float sAlpha = smoothstep(0.08, 0.65, albedoSample.a) * (uDarkMode > 0.5 ? 0.54 : 0.38);
+    outColor = vec4(0.12, 0.06, 0.02, sAlpha);
     return;
   }
 
+  // Subtle 4-tap GPU unsharp mask on opaque interior pixels so rivets, seams & planks stay needle-sharp!
   vec3 raw = albedoSample.rgb;
-  float luma = dot(raw, vec3(0.299, 0.587, 0.114));
-  vec3 base = mix(vec3(luma), raw, 1.24) * 0.91;
+  if (albedoSample.a > 0.88) {
+    float px = 0.00048828125; // exact 1 / 2048 texel step
+    vec3 blur = (
+      texture(uAlbedo, vUv + vec2(px, 0.0), -0.65).rgb +
+      texture(uAlbedo, vUv - vec2(px, 0.0), -0.65).rgb +
+      texture(uAlbedo, vUv + vec2(0.0, px), -0.65).rgb +
+      texture(uAlbedo, vUv - vec2(0.0, px), -0.65).rgb
+    ) * 0.25;
+    raw = clamp(raw + (raw - blur) * 0.42, 0.0, 1.0);
+  }
 
-  vec3 nRaw = texture(uNormal, vUv).rgb * 2.0 - 1.0;
-  float ao = mix(0.32, 1.0, pow(texture(uAO, vUv).r, 1.25));
-  vec3 mask = texture(uMask, vUv).rgb;
-  float roughness = clamp(mask.r, 0.10, 0.95);
+  float luma = dot(raw, vec3(0.299, 0.587, 0.114));
+  vec3 base = mix(vec3(luma), raw, 1.28) * 0.94;
+
+  vec3 nRaw = texture(uNormal, vUv, -0.65).rgb * 2.0 - 1.0;
+  float ao = mix(0.26, 1.0, pow(texture(uAO, vUv, -0.65).r, 1.38));
+  vec3 mask = texture(uMask, vUv, -0.65).rgb;
+  float roughness = clamp(mask.r, 0.08, 0.94);
   float metallic = mask.g;
   float emissive = mask.b;
 
   float c = cos(uAngle);
   float s = sin(uAngle);
+  // Amplify XY normal relief slightly (1.28x) so riveted panels & stone cracks pop crisply under sunlight!
   vec3 N = normalize(vec3(
-    nRaw.x * c - nRaw.y * s,
-    -(nRaw.x * s + nRaw.y * c),
-    max(0.16, nRaw.z)
+    (nRaw.x * c - nRaw.y * s) * 1.28,
+    -(nRaw.x * s + nRaw.y * c) * 1.28,
+    max(0.14, nRaw.z)
   ));
   vec3 V = vec3(0.0, 0.0, 1.0);
 
-  vec3 sunDir = normalize(mix(vec3(-0.50, -0.44, 0.74), vec3(0.38, -0.42, 0.82), uDarkMode));
-  vec3 keyColor = mix(vec3(1.18, 1.04, 0.86), vec3(0.52, 0.64, 0.90), uDarkMode);
-  vec3 ambColor = mix(vec3(0.46, 0.40, 0.34), vec3(0.22, 0.26, 0.40), uDarkMode);
+  vec3 sunDir = normalize(mix(vec3(-0.52, -0.44, 0.73), vec3(0.38, -0.42, 0.82), uDarkMode));
+  vec3 keyColor = mix(vec3(1.26, 1.08, 0.88), vec3(0.54, 0.66, 0.92), uDarkMode);
+  vec3 ambColor = mix(vec3(0.42, 0.36, 0.30), vec3(0.20, 0.25, 0.40), uDarkMode);
 
   float ndl = max(dot(N, sunDir), 0.0);
   vec3 H = normalize(sunDir + V);
-  float shininess = mix(92.0, 14.0, roughness);
-  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.22, 1.38, metallic);
+  float shininess = mix(124.0, 18.0, roughness);
+  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.26, 1.62, metallic);
 
-  float glintWave = 0.86 + 0.14 * sin(uTime * 2.5 + vWorldPos.y * 0.04);
-  vec3 specColor = mix(vec3(1.0, 0.94, 0.82), base * 1.55, metallic) * keyColor;
+  float glintWave = 0.88 + 0.12 * sin(uTime * 2.8 + vWorldPos.y * 0.045);
+  vec3 specColor = mix(vec3(1.0, 0.96, 0.84), base * 1.62, metallic) * keyColor;
 
-  vec3 lit = base * (ambColor + keyColor * ndl * 0.92) * ao;
-  lit += specColor * spec * glintWave * (uDarkMode > 0.5 ? 0.58 : 0.82);
+  vec3 lit = base * (ambColor + keyColor * ndl * 0.98) * ao;
+  lit += specColor * spec * glintWave * (uDarkMode > 0.5 ? 0.64 : 0.92);
 
-  // Subtle warm bronze silhouette edge darkening so vehicles POP over bright dunes
-  float edgeDark = smoothstep(0.0, 0.45, max(dot(N, V), 0.0));
-  lit *= mix(0.68, 1.0, edgeDark);
+  // Crisp warm dark-bronze silhouette contour so every vehicle & turret pops razor-sharp off bright dunes!
+  float edgeDark = smoothstep(0.0, 0.52, max(dot(N, V), 0.0));
+  lit *= mix(0.56, 1.0, edgeDark);
+  // Crisp alpha-edge dark outline ink (prevents soft halo edges on silhouettes)
+  float outlineFactor = smoothstep(0.18, 0.72, albedoSample.a);
+  lit *= mix(0.32, 1.0, outlineFactor);
 
   // Turquoise oasis sky rim highlight on metal
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8);
-  lit += mix(vec3(0.10, 0.46, 0.48), vec3(0.22, 0.34, 0.62), uDarkMode) * rim * (0.22 + 0.38 * metallic);
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+  lit += mix(vec3(0.12, 0.50, 0.52), vec3(0.24, 0.38, 0.68), uDarkMode) * rim * (0.24 + 0.42 * metallic);
 
   // Emissive Oil-Lantern & Furnace Glow
-  lit += vec3(1.0, 0.70, 0.22) * emissive * mix(0.65, 2.05, uDarkMode);
+  lit += vec3(1.0, 0.72, 0.22) * emissive * mix(0.75, 2.15, uDarkMode);
   if (uDarkMode > 0.5) {
     lit += vec3(0.28, 0.16, 0.04) * (0.4 + metallic * 0.65) * ao;
   }
@@ -295,8 +340,8 @@ void main() {
     lit += vec3(0.98, 0.60, 0.14) * uBoostGlow * (0.18 + 0.20 * pulse);
   }
 
-  lit = mix(lit, vec3(1.0, 0.95, 0.82), clamp(uHitFlash, 0.0, 1.0) * 0.82);
-  outColor = vec4(lit, albedoSample.a);
+  lit = mix(lit, vec3(1.0, 0.96, 0.86), clamp(uHitFlash, 0.0, 1.0) * 0.85);
+  outColor = vec4(lit, smoothstep(0.05, 0.28, albedoSample.a));
 }
 `;
 
@@ -348,15 +393,25 @@ uniform sampler2D uVfxAtlas;
 
 void main() {
   if (vKind < 0.5) {
-    vec4 tex = texture(uVfxAtlas, vCellUv);
-    float a = tex.a * vAlpha;
-    if (a < 0.02) discard;
-    outColor = vec4(tex.rgb, a);
+    // Negative LOD bias (-0.55) + punchy contrast so explosions, sand sprays & steam puffs stay crisp!
+    vec4 tex = texture(uVfxAtlas, vCellUv, -0.55);
+    float a = smoothstep(0.04, 0.92, tex.a) * vAlpha;
+    if (a < 0.025) discard;
+    vec3 col = clamp(pow(tex.rgb, vec3(0.92)) * 1.12, 0.0, 1.0);
+    outColor = vec4(col, a);
+  } else if (vKind < 1.5) {
+    // Razor-sharp stretched molten spark needle instead of soft fuzzy dot!
+    vec2 sp = vec2(vLocal.x * 2.6, vLocal.y * 0.92);
+    float r = length(sp);
+    if (r > 1.0) discard;
+    float core = smoothstep(1.0, 0.15, r);
+    vec3 col = mix(vec3(1.0, 0.68, 0.16), vec3(1.0, 0.98, 0.86), core * core);
+    outColor = vec4(col, core * vAlpha);
   } else {
     float r = length(vLocal);
     if (r > 1.0) discard;
-    float glow = pow(1.0 - r, 1.8);
-    vec3 col = vKind > 1.5 ? vec3(1.0, 0.58, 0.20) : vec3(1.0, 0.88, 0.48);
+    float glow = smoothstep(1.0, 0.12, r);
+    vec3 col = mix(vec3(1.0, 0.46, 0.10), vec3(1.0, 0.86, 0.45), glow);
     outColor = vec4(col, glow * vAlpha);
   }
 }
@@ -575,6 +630,13 @@ export class WebGLConvoyRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const anisoExt =
+      gl.getExtension('EXT_texture_filter_anisotropic') ||
+      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+    if (anisoExt) {
+      const maxAniso = gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+      gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
+    }
     gl.generateMipmap(gl.TEXTURE_2D);
     return tex;
   }
@@ -620,10 +682,11 @@ export class WebGLConvoyRenderer {
   resize(cssWidth: number, cssHeight: number): void {
     this.lastCssW = cssWidth;
     this.lastCssH = cssHeight;
-    // Redmi 17 / mid-range Android 60 FPS sweet spot: glCanvas 1.25x (exact 1:1 with WORLD_W=450!) & fxCanvas 1.0x (4x less Skia upload!)
-    const compactMobile = cssWidth <= 390;
-    const glDpr = Math.min(compactMobile ? 1.25 : this.maxDprCap, window.devicePixelRatio || 1);
-    const fxDpr = compactMobile ? 1.0 : Math.min(1.35, glDpr);
+    // FULL native hardware DPR (e.g. 2.0x = exact 720x1600 1:1 native pixels on Redmi 17!)
+    // Zero bilinear upscaling blur on BOTH WebGL2 canvas AND 2D overlay FX/text canvas!
+    const nativeDpr = Math.min(this.maxDprCap, window.devicePixelRatio || 1);
+    const glDpr = nativeDpr;
+    const fxDpr = nativeDpr;
     this.dpr = glDpr;
 
     const glW = Math.max(1, Math.round(cssWidth * glDpr));
@@ -1254,82 +1317,141 @@ export class WebGLConvoyRenderer {
       ctx.restore();
     }
 
-    // 5. Vivid Battle Projectiles (Arcing Mortars w/ Ground Shadow + Glowing Lance Bolts + Solar Beams!)
+    // 5. Razor-Sharp Kinetic Battle Projectiles (Tapered Ballista Bolts, Finned Mortars, Sand-Shard Cones & Slugs!)
     for (const p of snap.projectiles) {
+      const ang = Math.atan2(p.vy, p.vx);
       if (p.fromPlayer) {
         if (p.kind === 'mirror') {
-          ctx.strokeStyle = 'rgba(255, 184, 51, 0.5)';
-          ctx.lineWidth = 9.0;
+          const tx = p.x - p.vx * 0.056;
+          const ty = p.y - p.vy * 0.056;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(255, 174, 34, 0.56)';
+          ctx.lineWidth = 7.5;
           ctx.beginPath();
-          ctx.moveTo(p.x - p.vx * 0.048, p.y - p.vy * 0.048);
+          ctx.moveTo(tx, ty);
           ctx.lineTo(p.x, p.y);
           ctx.stroke();
-          ctx.strokeStyle = '#FFFCE0';
-          ctx.lineWidth = 3.6;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.moveTo(p.x - p.vx * 0.048, p.y - p.vy * 0.048);
+          ctx.moveTo(tx, ty);
           ctx.lineTo(p.x, p.y);
           ctx.stroke();
         } else if (p.kind === 'mortar') {
-          const arc = Math.sin(Math.min(1, p.life / p.maxLife) * Math.PI) * 32;
-          // 3D Ground shadow beneath high-arcing mortar shell!
-          ctx.fillStyle = 'rgba(24, 12, 4, 0.34)';
+          const arc = Math.sin(Math.min(1, p.life / p.maxLife) * Math.PI) * 34;
+          // Crisp 3D ground shadow beneath high-arcing mortar shell
+          ctx.fillStyle = 'rgba(22, 10, 3, 0.42)';
           ctx.beginPath();
-          ctx.ellipse(p.x, p.y + 4, 6.5, 3.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(p.x, p.y + 4, 7.2, 3.6, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255, 118, 28, 0.42)';
+          // Finned iron mortar shell + glowing brass fuse
+          ctx.save();
+          ctx.translate(p.x, p.y - arc);
+          ctx.rotate(ang);
+          ctx.fillStyle = 'rgba(255, 128, 32, 0.36)';
           ctx.beginPath();
-          ctx.arc(p.x, p.y - arc, 12.0, 0, Math.PI * 2);
+          ctx.arc(-4, 0, 10.5, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#FF9C33';
+          ctx.fillStyle = '#2B1A0E';
+          ctx.strokeStyle = '#F2B248';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(p.x, p.y - arc, 6.5, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, 8.2, 4.6, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#FFF9D6';
+          ctx.stroke();
+          ctx.fillStyle = '#FFF5B8';
           ctx.beginPath();
-          ctx.arc(p.x, p.y - arc, 3.0, 0, Math.PI * 2);
+          ctx.arc(4.5, 0, 2.3, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
+        } else if (p.kind === 'blaster') {
+          // Pressurized golden sand-shard burst lance
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(ang);
+          ctx.strokeStyle = 'rgba(66, 32, 8, 0.85)';
+          ctx.lineWidth = 5.4;
+          ctx.beginPath();
+          ctx.moveTo(-16, 0);
+          ctx.lineTo(6, 0);
+          ctx.stroke();
+          ctx.strokeStyle = '#FFD97A';
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.moveTo(-15, 0);
+          ctx.lineTo(6, 0);
+          ctx.stroke();
+          ctx.fillStyle = '#FFFBEA';
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(2, -3.5);
+          ctx.lineTo(2, 3.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         } else {
-          const tx = p.x - p.vx * 0.036;
-          const ty = p.y - p.vy * 0.036;
-          ctx.strokeStyle = p.isCrit ? 'rgba(255, 186, 40, 0.55)' : 'rgba(232, 166, 62, 0.42)';
-          ctx.lineWidth = p.isCrit ? 7.0 : 5.5;
+          // Crisp tapered brass-and-steel Ballista Bolt with dark outline & bright tip!
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(ang);
+          ctx.strokeStyle = 'rgba(32, 14, 4, 0.88)';
+          ctx.lineWidth = p.isCrit ? 5.2 : 4.2;
           ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(p.x, p.y);
+          ctx.moveTo(-18, 0);
+          ctx.lineTo(7, 0);
           ctx.stroke();
-          ctx.strokeStyle = p.isCrit ? '#FFF5A0' : p.kind === 'blaster' ? '#F5CC74' : '#FFF4CC';
-          ctx.lineWidth = p.kind === 'blaster' ? 3.8 : 2.8;
+          ctx.strokeStyle = p.isCrit ? '#FFE966' : '#F7C666';
+          ctx.lineWidth = p.isCrit ? 2.6 : 2.0;
           ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(p.x, p.y);
+          ctx.moveTo(-17, 0);
+          ctx.lineTo(6, 0);
           ctx.stroke();
+          // Sharp metallic arrowhead
+          ctx.fillStyle = '#FFFDF0';
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(2, -3.4);
+          ctx.lineTo(3.5, 0);
+          ctx.lineTo(2, 3.4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         }
       } else {
-        ctx.fillStyle = 'rgba(255, 92, 36, 0.42)';
+        // Razor-sharp dark-outlined crimson enemy armor-piercing slug
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ang);
+        const rad = p.kind === 'enemy_mortar' ? 6.4 : 4.5;
+        ctx.fillStyle = '#2A0B05';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.kind === 'enemy_mortar' ? 10.5 : 7.5, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rad * 1.45, rad * 1.05, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#FF421C';
+        ctx.fillStyle = '#FF481E';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.kind === 'enemy_mortar' ? 6.0 : 4.2, 0, Math.PI * 2);
+        ctx.ellipse(0.5, 0, rad * 1.15, rad * 0.78, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#FFE0B5';
+        ctx.fillStyle = '#FFF0B8';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 2.0, 0, Math.PI * 2);
+        ctx.arc(rad * 0.45, 0, rad * 0.4, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
     }
 
-    // 5b. Flying Salvaged Gold Brass Coins arcing into the Convoy!
+    // 5b. Crisp Embossed Gold Brass Salvage Coins arcing into the Convoy!
     for (const coin of snap.brassCoins) {
-      ctx.fillStyle = '#B87216';
+      ctx.fillStyle = '#381C06';
       ctx.beginPath();
-      ctx.arc(coin.x, coin.y, 5.2, 0, Math.PI * 2);
+      ctx.arc(coin.x, coin.y, 6.0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#FFE478';
+      ctx.fillStyle = '#D98E24';
       ctx.beginPath();
-      ctx.arc(coin.x - 1, coin.y - 1, 3.2, 0, Math.PI * 2);
+      ctx.arc(coin.x, coin.y, 4.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFF09E';
+      ctx.beginPath();
+      ctx.arc(coin.x - 1.0, coin.y - 1.0, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1439,11 +1561,21 @@ export class WebGLConvoyRenderer {
       const by = e.y - e.radius - (e.isBoss ? 24 : 13);
       const ratio = Math.max(0, e.hp / e.maxHp);
 
-      ctx.fillStyle = 'rgba(22, 12, 6, 0.9)';
+      // Crisp segmented brass-rimmed HP bar
+      ctx.fillStyle = 'rgba(20, 10, 4, 0.94)';
       ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
-      ctx.fillStyle = e.isBoss ? '#E84222' : '#D45926';
+      ctx.fillStyle = e.isBoss ? '#F03D1E' : '#DF5220';
       ctx.fillRect(bx, by, bw * ratio, bh);
-      ctx.strokeStyle = '#E5B254';
+      // Top glossy highlight strip inside HP fill
+      ctx.fillStyle = 'rgba(255, 224, 152, 0.42)';
+      ctx.fillRect(bx, by, bw * ratio, Math.max(1.5, bh * 0.34));
+      // Segment ticks for instant damage readability
+      ctx.fillStyle = 'rgba(22, 10, 4, 0.55)';
+      const segs = e.isBoss ? 8 : 4;
+      for (let s = 1; s < segs; s++) {
+        ctx.fillRect(bx + (bw * s) / segs, by, 1.0, bh);
+      }
+      ctx.strokeStyle = '#F2BF5C';
       ctx.lineWidth = 1.2;
       ctx.strokeRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
 

@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import sys
-from PIL import Image
+from PIL import Image, ImageFilter
 
 BLENDER_EXE = r"C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
 ROOT = r"e:\Dune Caravan"
@@ -35,9 +35,9 @@ def pack_atlases():
     with open(os.path.join(RENDER_DIR, "bake_manifest.json"), "r", encoding="utf-8") as f:
         manifest = json.load(f)
 
-    # Shelf-pack into a compact power-of-two 2048x1024 or 2048x2048 atlas with 4px padding
+    # Shelf-pack into a compact power-of-two 2048x2048 atlas with 6px padding (fits 1x512 + 18x384 + 4x288!)
     ATLAS_W = 2048
-    PAD = 8
+    PAD = 6
 
     # Sort tallest first for tight shelf packing
     items = sorted(manifest, key=lambda m: -m["size"])
@@ -62,6 +62,8 @@ def pack_atlases():
 
     needed_h = cy + row_h + PAD
     ATLAS_H = 1024 if needed_h <= 1024 else 2048
+    if needed_h > 2048:
+        raise RuntimeError(f"Atlas overflow: needed_h={needed_h} > 2048")
 
     # Create 4 perfectly aligned atlases
     defaults = {
@@ -78,10 +80,18 @@ def pack_atlases():
             img = Image.open(path).convert("RGBA")
             if img.size != (p["w"], p["h"]):
                 img = img.resize((p["w"], p["h"]), Image.Resampling.LANCZOS)
+            # Crisp unsharp pass on RGB albedo ONLY (keeps alpha razor clean, zero dark halos!)
+            if channel == "albedo":
+                r, g, b, a = img.split()
+                rgb = Image.merge("RGB", (r, g, b)).filter(
+                    ImageFilter.UnsharpMask(radius=1.0, percent=105, threshold=2)
+                )
+                sr, sg, sb = rgb.split()
+                img = Image.merge("RGBA", (sr, sg, sb, a))
             atlas.paste(img, (p["x"], p["y"]))
         out_path = os.path.join(OUT_SPRITES, f"convoy_{channel}.png")
         atlas.save(out_path, optimize=True)
-        print(f"Packed {out_path} ({ATLAS_W}x{ATLAS_H})", flush=True)
+        print(f"Packed {out_path} ({ATLAS_W}x{ATLAS_H}, used_h={needed_h})", flush=True)
 
     atlas_meta = {
         "width": ATLAS_W,

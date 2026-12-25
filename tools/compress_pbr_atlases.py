@@ -8,9 +8,9 @@ from PIL import Image
 SPRITES_DIR = r"e:\Dune Caravan\public\sprites"
 
 TARGETS = [
-    ("convoy_albedo.png", "convoy_albedo.webp", {"quality": 93, "method": 6}),
+    ("convoy_albedo.png", "convoy_albedo.webp", {"quality": 96, "method": 6}),
     ("convoy_normal.png", "convoy_normal.webp", {"lossless": True, "quality": 100, "method": 5}),
-    ("convoy_ao.png", "convoy_ao.webp", {"quality": 95, "method": 6}),
+    ("convoy_ao.png", "convoy_ao.webp", {"quality": 96, "method": 6}),
     ("convoy_mask.png", "convoy_mask.webp", {"lossless": True, "quality": 100, "method": 5}),
 ]
 
@@ -29,6 +29,7 @@ for src_name, dst_name, opts in TARGETS:
     img.save(dst, format="WEBP", **opts)
     a_size = os.path.getsize(dst)
     total_after += a_size
-    print(f"{src_name} ({b_size/1024/1024:.2f} MB) -> {dst_name} ({a_size/1024/1024:.2f} MB)", flush=True)
+    os.remove(src)
+    print(f"{src_name} ({b_size/1024/1024:.2f} MB) -> {dst_name} ({a_size/1024/1024:.2f} MB) [removed temp PNG]", flush=True)
 
 print(f"TOTAL PBR ATLASES: {total_before/1024/1024:.2f} MB -> {total_after/1024/1024:.2f} MB (Saved {(total_before-total_after)/1024/1024:.2f} MB)", flush=True)

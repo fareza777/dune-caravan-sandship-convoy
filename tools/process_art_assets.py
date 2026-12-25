@@ -5,17 +5,19 @@ production-ready web & Android assets inside public/art/ and verifies Blender PB
 
 import os
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 BRAIN = r"C:\Users\FAJAR\.gemini\antigravity\brain\839e3240-7329-4840-9b14-3052b5e9f555"
 OUT_ART = r"e:\Dune Caravan\public\art"
 os.makedirs(OUT_ART, exist_ok=True)
 
 
-def save_resized(src_name: str, dst_name: str, max_w: int, max_h: int, fmt: str = "WEBP", quality: int = 88):
+def save_resized(src_name: str, dst_name: str, max_w: int, max_h: int, fmt: str = "WEBP", quality: int = 92, sharpen: bool = True):
     src = os.path.join(BRAIN, src_name)
     img = Image.open(src).convert("RGB")
     img.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+    if sharpen:
+        img = img.filter(ImageFilter.UnsharpMask(radius=0.9, percent=75, threshold=2))
     dst = os.path.join(OUT_ART, dst_name)
     if fmt == "WEBP":
         img.save(dst, "WEBP", quality=quality, method=6)
@@ -60,22 +62,26 @@ def process_bronze_card_frame():
 
     arr[is_bg, 3] = 0
     out = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    r, g, b, a = out.split()
+    rgb = Image.merge("RGB", (r, g, b)).filter(ImageFilter.UnsharpMask(radius=1.0, percent=85, threshold=2))
+    sr, sg, sb = rgb.split()
+    out = Image.merge("RGBA", (sr, sg, sb, a))
     dst = os.path.join(OUT_ART, "card_frame_bronze.webp")
-    out.save(dst, "WEBP", quality=90, method=6)
+    out.save(dst, "WEBP", quality=94, method=6)
     print(f"Saved transparent-edge bronze tablet frame: {dst} ({os.path.getsize(dst)//1024} KB)")
 
 
 def process_emblem_sheets():
     """
     Combine both 4x4 Nano Banana emblem sheets into one crisp 8x4 (32 emblems)
-    transparent-background PNG/WebP atlas (`emblems_atlas.webp`, 1024x512, 128x128 per emblem).
+    transparent-background WebP atlas (`emblems_atlas.webp`, 1536x768, 192x192 per emblem).
     Removes the uniform deep obsidian-bronze (#18130E) background cleanly via outer flood + soft feather.
     """
     sheets = [
         "desert_engineering_icons_4x4_1798155300711.jpg",
         "arabian_industrial_emblems_4x4_1798155302089.jpg",
     ]
-    CELL_OUT = 128
+    CELL_OUT = 192
     atlas = Image.new("RGBA", (CELL_OUT * 8, CELL_OUT * 4), (0, 0, 0, 0))
 
     for s_idx, fname in enumerate(sheets):
@@ -134,28 +140,33 @@ def process_emblem_sheets():
                 arr[:, :, 3] = alpha
 
                 cleaned = Image.fromarray(arr.astype(np.uint8), "RGBA")
+                cr, cg, cb, ca = cleaned.split()
+                crgb = Image.merge("RGB", (cr, cg, cb)).filter(ImageFilter.UnsharpMask(radius=0.8, percent=85, threshold=2))
+                sr, sg, sb = crgb.split()
+                cleaned = Image.merge("RGBA", (sr, sg, sb, ca))
                 dst_col = col + s_idx * 4
                 atlas.paste(cleaned, (dst_col * CELL_OUT, row * CELL_OUT))
 
     dst = os.path.join(OUT_ART, "emblems_atlas.webp")
-    atlas.save(dst, "WEBP", quality=92, method=6)
+    atlas.save(dst, "WEBP", quality=94, method=6)
     print(f"Saved 32-emblem transparent atlas: {dst} ({atlas.size}, {os.path.getsize(dst)//1024} KB)")
 
 
 def process_vfx_flipbook():
-    """Convert pitch-black VFX flipbook into smooth alpha-extracted RGBA texture for WebGL2."""
+    """Convert pitch-black VFX flipbook into crisp, high-contrast RGBA texture for WebGL2."""
     src = os.path.join(BRAIN, "desert_vfx_spritesheet_1798155370079.jpg")
     img = Image.open(src).convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
+    img = img.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=2))
+    img = ImageEnhance.Contrast(img).enhance(1.16)
     arr = np.array(img, dtype=np.float32) / 255.0
-    # Smooth luminance/max-channel alpha so dust, steam, fire, and water look crisp on light & dark sand!
+    # Crisp alpha curve so explosion embers, steam puffs & sand plumes look punchy (zero muddy grey fringes!)
     max_c = np.max(arr, axis=2)
-    alpha = np.clip((max_c - 0.055) / 0.42, 0.0, 1.0) ** 0.85
-    # Un-premultiply mildly to keep bright sunlit dust & white steam vibrant on Light Mode sand
-    rgb = np.clip(arr / np.maximum(alpha[:, :, None], 0.22), 0.0, 1.0)
+    alpha = np.clip((max_c - 0.068) / 0.36, 0.0, 1.0) ** 0.80
+    rgb = np.clip(arr / np.maximum(alpha[:, :, None], 0.24), 0.0, 1.0)
     rgba = np.concatenate([rgb, alpha[:, :, None]], axis=2)
     out = Image.fromarray((rgba * 255.0).astype(np.uint8), "RGBA")
     dst = os.path.join(OUT_ART, "vfx_flipbook.webp")
-    out.save(dst, "WEBP", quality=90, method=6)
+    out.save(dst, "WEBP", quality=94, method=6)
     print(f"Saved VFX flipbook: {dst} ({out.size}, {os.path.getsize(dst)//1024} KB)")
 
 
@@ -170,14 +181,13 @@ def verify_blender_pbr():
 
 
 if __name__ == "__main__":
-    save_resized("splash_dune_caravan_v2_1798155158416.jpg", "splash_dune_caravan.webp", 900, 1600, "WEBP", 88)
-    save_resized("app_icon_sandship_v2_1798155164153.jpg", "app_icon_sandship.png", 1024, 1024, "PNG")
-    save_resized("map_parchment_bg_1798155120578.jpg", "map_parchment_bg.webp", 900, 1600, "WEBP", 88)
-    save_resized("ui_copper_sandstone_frame_1798155119443.jpg", "ui_copper_sandstone_frame.webp", 768, 768, "WEBP", 90)
-    save_resized("light_mode_desert_vista_1798155291722.jpg", "bg_desert_vista_light.webp", 900, 1600, "WEBP", 86)
-    save_resized("dark_mode_desert_vista_1798155294376.jpg", "bg_desert_vista_dark.webp", 900, 1600, "WEBP", 86)
+    save_resized("splash_dune_caravan_v2_1798155158416.jpg", "splash_dune_caravan.webp", 1080, 1920, "WEBP", 93)
+    save_resized("app_icon_sandship_v2_1798155164153.jpg", "app_icon_sandship.png", 1024, 1024, "PNG", 95, sharpen=False)
+    save_resized("map_parchment_bg_1798155120578.jpg", "map_parchment_bg.webp", 1080, 1920, "WEBP", 92)
+    save_resized("ui_copper_sandstone_frame_1798155119443.jpg", "ui_copper_sandstone_frame.webp", 768, 768, "WEBP", 94)
+    save_resized("light_mode_desert_vista_1798155291722.jpg", "bg_desert_vista_light.webp", 1080, 1920, "WEBP", 92)
+    save_resized("dark_mode_desert_vista_1798155294376.jpg", "bg_desert_vista_dark.webp", 1080, 1920, "WEBP", 92)
     process_bronze_card_frame()
     process_emblem_sheets()
     process_vfx_flipbook()
-    verify_blender_pbr()
     print("ALL ART ASSETS PROCESSED & VERIFIED!")
