@@ -9,6 +9,7 @@ import {
 import {
   ALL_SYNERGY_TAGS,
   type AnyCatalogItem,
+  type DrydockWorkshopLevels,
   type GameMode,
   type ItemCategory,
   type SaveData,
@@ -17,6 +18,8 @@ import {
 import {
   canClaimDailyReward,
   computeOfflineRewards,
+  getDifficultyModifierSummary,
+  getGuildRankInfo,
   getMaxCarriagesForRun,
   getUnclaimedAchievements,
 } from '../engine/saveSystem';
@@ -41,6 +44,29 @@ export interface HubUiState {
   confirmResetStep: boolean;
   offlineClaimedThisSession: boolean;
   removeAdsPrice: string;
+}
+
+export function renderBrassNavRail(activeScreen: string, save: SaveData): string {
+  const dailyReady = canClaimDailyReward(save);
+  const unclaimedAch = getUnclaimedAchievements(save).length;
+  const tabs: { id: string; label: string; icon: string; badge?: number }[] = [
+    { id: 'hub', label: 'Convoy', icon: guiIconHtml('compass', 24) },
+    { id: 'drydock', label: 'Drydock', icon: emblemHtml(11, 24) },
+    { id: 'compendium', label: 'Codex', icon: guiIconHtml('scroll', 24) },
+    { id: 'achievements', label: 'Awards', icon: guiIconHtml('seal', 24), badge: unclaimedAch },
+    { id: 'daily', label: 'Daily', icon: emblemHtml(23, 24), badge: dailyReady ? 1 : 0 },
+  ];
+  return `<nav class="brass-nav-rail">
+    ${tabs
+      .map(
+        (t) => `<button class="nav-rail-btn ${activeScreen === t.id ? 'active' : ''}" data-action="nav" data-screen="${t.id}">
+          ${t.icon}
+          <span>${t.label}</span>
+          ${t.badge && t.badge > 0 ? `<span class="badge-pip">${t.badge}</span>` : ''}
+        </button>`,
+      )
+      .join('')}
+  </nav>`;
 }
 
 export function renderGameSplash(): string {
@@ -156,21 +182,21 @@ export function renderCinematicIntro(sceneNum: 1 | 2 | 3, sfxEnabled: boolean): 
 const ONBOARDING_SLIDES = [
   {
     icon: 0,
-    title: 'Linked Sandship Convoy',
-    bullets: ['3–7 Modular Carriages', 'Live Steam & Water Hoses', '60 FPS Portrait Control'],
-    body: 'Guide an armored desert convoy across four sunlit biomes toward Citadel Oasis.',
+    title: 'Steer & Ram Your Convoy',
+    bullets: ['Swerve Across 3 Dune Lanes', 'Dodge Mortar Rings or Counter-Ram', 'Pull 100% Ultimate Throttle'],
+    body: 'Guide 3 to 7 articulated landship carriages across four sunlit desert biomes toward Citadel Oasis.',
   },
   {
     icon: 8,
     title: 'Positional Hose Synergies',
-    bullets: ['Booster + 2 Artillery = 2× Salvo', 'Condenser + Heat Vent = Infinite Loop', 'Drag Cars Anytime'],
-    body: 'Coupling order powers your entire chain—swap carriages mid-battle to ignite live loops.',
+    bullets: ['Booster + 2 Artillery = 2× Salvo', 'Condenser + Heat Vent = Infinite Loop', 'Drag Cars Mid-Battle'],
+    body: 'Coupling order powers your entire chain—swap carriages anytime to ignite live steam & water loops.',
   },
   {
     icon: 16,
-    title: 'Command Tablets & Focus-Fire',
-    bullets: ['Tap Dunes → Aim Reticle', 'Play Bronze Tablets', '40ms Prow Ram Impacts'],
-    body: 'Focus-fire hostile drillers while deploying Sand-Brakes, Dust Screens, and Broadside Volleys.',
+    title: 'Slow-Mo Tablets & Drafts',
+    bullets: ['Auto 0.25× Slow-Mo While Aiming', 'Pick 1 of 3 Blueprints After Every Fight', 'Forge Carriages to Mk III'],
+    body: 'Master your bronze command deck and upgrade carriages at deterministic Oasis Bazaars.',
   },
 ];
 
@@ -220,19 +246,21 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
     LEAD_LOCOMOTIVES.find((l) => l.id === ui.selectedLocoId) ??
     LEAD_LOCOMOTIVES[0];
   const unlocked = save.unlockedLocomotives.includes(loco.id);
-  const dailyReady = canClaimDailyReward(save);
-  const unclaimedAch = getUnclaimedAchievements(save).length;
+  const rank = getGuildRankInfo(save.guildXp);
   const offline = !ui.offlineClaimedThisSession
     ? computeOfflineRewards(save)
     : { elapsedMinutes: 0, brassEarned: 0 };
 
-  return `<div class="hub-screen anim-screen">
+  return `<div class="hub-screen with-rail anim-screen">
     <div class="hub-topbar">
       <div class="brass-pill">
         ${emblemHtml(29, 24)}
-        <span>${save.guildBrass.toLocaleString()} BRASS</span>
+        <span>${save.guildBrass.toLocaleString()} B</span>
       </div>
       <div style="display:flex;gap:6px;align-items:center">
+        <button class="brass-clasp sandstone icon-only" data-action="share-progress" title="Share Progress">
+          ${guiIconHtml('share', 22)}
+        </button>
         <button class="brass-clasp sandstone icon-only" data-action="toggle-theme" title="Switch Light / Dark Mode">
           ${guiIconHtml(save.settings.theme === 'light' ? 'lantern' : 'sun', 24)}
         </button>
@@ -244,7 +272,10 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
 
     <div class="hub-hero">
       <h1>DUNE CARAVAN</h1>
-      <p>Sandship Convoy · ${CATALOG_COUNTS.totalItems} Blueprints</p>
+      <p>Rank ${rank.level} · ${esc(rank.title)}</p>
+      <div style="margin-top:6px;height:6px;border-radius:99px;background:var(--surface-recess);overflow:hidden;border:1px solid var(--border-soft)">
+        <div style="height:100%;width:${rank.pct}%;background:linear-gradient(90deg, var(--teal-oasis), var(--brass-gold))"></div>
+      </div>
     </div>
 
     ${
@@ -267,22 +298,23 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
 
     ${
       save.activeRun
-        ? `<div class="sandstone-plate" style="padding:12px 13px;display:flex;flex-direction:column;gap:9px">
+        ? `<div class="sandstone-plate" style="padding:13px 14px;display:flex;flex-direction:column;gap:10px;margin-top:auto">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <strong style="font-family:var(--font-display);font-size:16px">Active Crossing</strong>
+              <strong style="font-family:var(--font-display);font-size:17px">Active Crossing</strong>
               <span class="tag-chip active" style="pointer-events:none">Act ${save.activeRun.biomeIndex + 1} · T-${save.activeRun.difficultyTier}</span>
             </div>
             <div class="chip-row">
               <span class="tag-chip" style="pointer-events:none">Hull ${Math.round(save.activeRun.hullHp)}/${save.activeRun.hullMaxHp}</span>
               <span class="tag-chip" style="pointer-events:none">${save.activeRun.carriages.length} Cars</span>
               <span class="tag-chip" style="pointer-events:none">${save.activeRun.tradeBrass} Brass</span>
+              <span class="tag-chip" style="pointer-events:none">${save.activeRun.relicIds.length} Relics</span>
             </div>
             <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">
               <button class="brass-clasp teal" data-action="resume-run">${guiIconHtml('play', 20)}<span>Resume</span></button>
               <button class="brass-clasp sandstone" data-action="abandon-run">New</button>
             </div>
           </div>`
-        : `<div class="sandstone-plate" style="padding:11px 12px;display:flex;flex-direction:column;gap:9px">
+        : `<div class="sandstone-plate" style="padding:12px 13px;display:flex;flex-direction:column;gap:9px;margin-top:auto">
             <div class="mode-tabs">
               <button class="mode-tab ${ui.selectedMode === 'expedition' ? 'active' : ''}" data-action="set-mode" data-mode="expedition">Expedition</button>
               <button class="mode-tab ${ui.selectedMode === 'daily_seed' ? 'active' : ''}" data-action="set-mode" data-mode="daily_seed">Daily Seed</button>
@@ -292,21 +324,26 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
               <button class="brass-clasp sandstone icon-only" data-action="cycle-loco" data-dir="-1">${guiIconHtml('back', 22)}</button>
               <div style="flex:1;text-align:center">
-                <div style="font-family:var(--font-display);font-weight:800;font-size:16.5px">${esc(loco.name)}</div>
+                <div style="font-family:var(--font-display);font-weight:800;font-size:17px">${esc(loco.name)}</div>
                 <div style="font-size:12.5px;color:var(--teal-oasis);font-weight:800">${esc(loco.traitName)}</div>
-                <div style="font-size:12px;color:var(--ink-secondary);font-weight:700;margin-top:2px">
+                <div style="font-size:12.5px;color:var(--ink-secondary);font-weight:700;margin-top:2px">
                   HP ${loco.baseHp} · STM ${loco.steamOutput} · RAM ${loco.ramDamage} · ${getMaxCarriagesForRun(save, loco.id)} Cars
                 </div>
               </div>
               <button class="brass-clasp sandstone icon-only" data-action="cycle-loco" data-dir="1">${guiIconHtml('next', 22)}</button>
             </div>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px" class="recess-panel">
-              <span style="font-size:13px;font-weight:800">Difficulty Tier</span>
-              <div style="display:flex;align-items:center;gap:8px">
-                <button class="brass-clasp sandstone icon-only" data-action="set-tier" data-delta="-1">${guiIconHtml('back', 18)}</button>
-                <span style="font-family:var(--font-mono);font-weight:800;font-size:14.5px;min-width:52px;text-align:center">T-${ui.difficultyTier}</span>
-                <button class="brass-clasp sandstone icon-only" data-action="set-tier" data-delta="1">${guiIconHtml('next', 18)}</button>
+            <div style="display:flex;flex-direction:column;gap:4px;padding:7px 10px" class="recess-panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <span style="font-size:13px;font-weight:800">Difficulty Tier</span>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <button class="brass-clasp sandstone icon-only" data-action="set-tier" data-delta="-1">${guiIconHtml('back', 18)}</button>
+                  <span style="font-family:var(--font-mono);font-weight:800;font-size:14.5px;min-width:52px;text-align:center">T-${ui.difficultyTier}</span>
+                  <button class="brass-clasp sandstone icon-only" data-action="set-tier" data-delta="1">${guiIconHtml('next', 18)}</button>
+                </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--ink-muted);font-weight:700;text-align:center">
+                ${esc(getDifficultyModifierSummary(ui.difficultyTier))}
               </div>
             </div>
 
@@ -323,46 +360,34 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
           </div>`
     }
 
-    <div class="instrument-dock">
-      <button class="dock-tile" data-action="nav" data-screen="drydock">
-        ${emblemHtml(11, 34)}
-        <span>Drydock</span>
-      </button>
-      <button class="dock-tile" data-action="nav" data-screen="compendium">
-        ${guiIconHtml('scroll', 32)}
-        <span>Compendium</span>
-      </button>
-      <button class="dock-tile" data-action="nav" data-screen="daily">
-        ${emblemHtml(23, 34)}
-        <span>Daily</span>
-        ${dailyReady ? `<span class="badge-pip">1</span>` : ''}
-      </button>
-      <button class="dock-tile" data-action="nav" data-screen="achievements">
-        ${guiIconHtml('seal', 32)}
-        <span>Awards</span>
-        ${unclaimedAch > 0 ? `<span class="badge-pip">${unclaimedAch}</span>` : ''}
-      </button>
-      <button class="dock-tile" data-action="share-progress">
-        ${guiIconHtml('share', 32)}
-        <span>Share</span>
-      </button>
-      <button class="dock-tile" data-action="nav" data-screen="about">
-        ${guiIconHtml('compass', 32)}
-        <span>About</span>
-      </button>
+    <div style="display:flex;justify-content:space-between;gap:8px">
+      <button class="brass-clasp sandstone compact" style="flex:1" data-action="replay-cinematic">${guiIconHtml('play', 18)}<span>Intro VO</span></button>
+      <button class="brass-clasp sandstone compact" style="flex:1" data-action="nav" data-screen="about">${guiIconHtml('scroll', 18)}<span>About F7</span></button>
     </div>
-  </div>`;
+  </div>
+  ${renderBrassNavRail('hub', save)}`;
 }
+
+const WORKSHOP_TRACKS: {
+  key: keyof DrydockWorkshopLevels;
+  name: string;
+  desc: string;
+  icon: number;
+  baseCost: number;
+}[] = [
+  { key: 'hullPlating', name: 'Riveted Hull Plating', desc: '+8% Max Expedition Hull per rank', icon: 10, baseCost: 120 },
+  { key: 'boilerTuning', name: 'Copper Boiler Tuning', desc: '+8% Combat Steam Regen per rank', icon: 0, baseCost: 130 },
+  { key: 'bazaarCharter', name: 'Guild Bazaar Charter', desc: '+20 Starting Brass & -4% Shop Price', icon: 29, baseCost: 140 },
+  { key: 'salvageCranes', name: 'Magnetic Salvage Cranes', desc: '+8% Raider Wreckage Brass Yield', icon: 11, baseCost: 125 },
+];
 
 export function renderDrydock(save: SaveData, priceText: string): string {
   const couplingCost = save.maxCouplingTier === 0 ? 380 : save.maxCouplingTier === 1 ? 820 : 0;
-  const packCost = 260 + save.unlockedBlueprintPacks * 240;
 
-  return `<div class="subscreen anim-screen">
+  return `<div class="subscreen with-rail anim-screen">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <button class="brass-clasp sandstone compact" data-action="nav" data-screen="hub">${guiIconHtml('back', 18)}<span>Hub</span></button>
-      <h2 class="section-heading">Guild Drydock</h2>
-      <span class="brass-pill">${save.guildBrass} B</span>
+      <h2 class="section-heading">Caravan Drydock</h2>
+      <span class="brass-pill">${emblemHtml(29, 20)} ${save.guildBrass} B</span>
     </div>
 
     <div class="subscreen-scroll">
@@ -375,14 +400,13 @@ export function renderDrydock(save: SaveData, priceText: string): string {
               </div>
               <button class="brass-clasp teal compact" data-action="buy-remove-ads">${esc(priceText)}</button>
             </div>`
-          : `<div class="recess-panel" style="padding:10px 12px;font-size:13px;font-weight:800;color:var(--ok-emerald);display:flex;align-items:center;justify-content:center;gap:8px">
-              ${guiIconHtml('check', 20)}
-              <span>Remove Ads Charter Active</span>
+          : `<div class="recess-panel" style="padding:9px 12px;font-size:13px;font-weight:800;color:var(--ok-emerald);display:flex;align-items:center;justify-content:center;gap:8px">
+              ${guiIconHtml('check', 20)}<span>Remove Ads Charter Active</span>
             </div>`
       }
 
-      <div class="sandstone-plate" style="padding:11px 12px;display:flex;flex-direction:column;gap:9px">
-        <div style="font-family:var(--font-display);font-weight:800;font-size:15.5px">Permanent Hull Upgrades</div>
+      <div class="sandstone-plate" style="padding:11px 12px;display:flex;flex-direction:column;gap:8px">
+        <div style="font-family:var(--font-display);font-weight:800;font-size:15.5px">Permanent Guild Workshop</div>
         <div class="item-row-card">
           ${emblemHtml(8, 42)}
           <div style="flex:1">
@@ -396,21 +420,25 @@ export function renderDrydock(save: SaveData, priceText: string): string {
           }
         </div>
 
-        <div class="item-row-card">
-          ${emblemHtml(29, 42)}
-          <div style="flex:1">
-            <div style="font-weight:800;font-size:14px">Bazaar Stipend (${save.unlockedBlueprintPacks}/3)</div>
-            <div style="font-size:12.5px;color:var(--ink-secondary)">+25 starting Brass & higher offline rate.</div>
-          </div>
-          ${
-            save.unlockedBlueprintPacks < 3
-              ? `<button class="brass-clasp compact" data-action="upgrade-blueprints" ${save.guildBrass < packCost ? 'disabled' : ''}>${packCost} B</button>`
-              : guiIconHtml('check', 26)
-          }
-        </div>
+        ${WORKSHOP_TRACKS.map((tr) => {
+          const lvl = save.workshop?.[tr.key] ?? 0;
+          const cost = Math.round(tr.baseCost * (1 + lvl * 0.65));
+          return `<div class="item-row-card">
+            ${emblemHtml(tr.icon, 42)}
+            <div style="flex:1">
+              <div style="font-weight:800;font-size:14px">${esc(tr.name)} (${lvl}/5)</div>
+              <div style="font-size:12.5px;color:var(--ink-secondary)">${esc(tr.desc)}</div>
+            </div>
+            ${
+              lvl < 5
+                ? `<button class="brass-clasp compact" data-action="upgrade-workshop" data-key="${tr.key}" data-cost="${cost}" ${save.guildBrass < cost ? 'disabled' : ''}>${cost} B</button>`
+                : guiIconHtml('check', 26)
+            }
+          </div>`;
+        }).join('')}
       </div>
 
-      <div class="sandstone-plate" style="padding:11px 12px;display:flex;flex-direction:column;gap:9px">
+      <div class="sandstone-plate" style="padding:11px 12px;display:flex;flex-direction:column;gap:8px">
         <div style="font-family:var(--font-display);font-weight:800;font-size:15.5px">Lead Locomotives (${save.unlockedLocomotives.length}/5)</div>
         ${LEAD_LOCOMOTIVES.map((l) => {
           const owned = save.unlockedLocomotives.includes(l.id);
@@ -430,7 +458,8 @@ export function renderDrydock(save: SaveData, priceText: string): string {
         }).join('')}
       </div>
     </div>
-  </div>`;
+  </div>
+  ${renderBrassNavRail('drydock', save)}`;
 }
 
 export function renderCompendium(save: SaveData, ui: HubUiState): string {
@@ -453,10 +482,9 @@ export function renderCompendium(save: SaveData, ui: HubUiState): string {
     return true;
   });
 
-  return `<div class="subscreen anim-screen">
+  return `<div class="subscreen with-rail anim-screen">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <button class="brass-clasp sandstone compact" data-action="nav" data-screen="hub">${guiIconHtml('back', 18)}<span>Hub</span></button>
-      <h2 class="section-heading">Compendium</h2>
+      <h2 class="section-heading">Codex (${CATALOG_COUNTS.totalItems})</h2>
       <span class="brass-pill">${save.discoveredItemIds.length}/${CATALOG_COUNTS.totalItems}</span>
     </div>
 
@@ -519,15 +547,15 @@ export function renderCompendium(save: SaveData, ui: HubUiState): string {
           </div>`
         : ''
     }
-  </div>`;
+  </div>
+  ${renderBrassNavRail('compendium', save)}`;
 }
 
 export function renderDailyRewards(save: SaveData): string {
   const canClaim = canClaimDailyReward(save);
   const currentDayIdx = save.dailyRewardDay % DAILY_REWARDS.length;
-  return `<div class="subscreen anim-screen">
+  return `<div class="subscreen with-rail anim-screen">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <button class="brass-clasp sandstone compact" data-action="nav" data-screen="hub">${guiIconHtml('back', 18)}<span>Hub</span></button>
       <h2 class="section-heading">Daily Dispatch</h2>
       <span class="brass-pill">${save.guildBrass} B</span>
     </div>
@@ -555,13 +583,13 @@ export function renderDailyRewards(save: SaveData): string {
         </div>`;
       }).join('')}
     </div>
-  </div>`;
+  </div>
+  ${renderBrassNavRail('daily', save)}`;
 }
 
 export function renderAchievements(save: SaveData): string {
-  return `<div class="subscreen anim-screen">
+  return `<div class="subscreen with-rail anim-screen">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <button class="brass-clasp sandstone compact" data-action="nav" data-screen="hub">${guiIconHtml('back', 18)}<span>Hub</span></button>
       <h2 class="section-heading">Guild Awards</h2>
       <span class="brass-pill">${save.claimedAchievements.length}/${ACHIEVEMENTS.length}</span>
     </div>
@@ -591,7 +619,8 @@ export function renderAchievements(save: SaveData): string {
         </div>`;
       }).join('')}
     </div>
-  </div>`;
+  </div>
+  ${renderBrassNavRail('achievements', save)}`;
 }
 
 export function renderSettings(save: SaveData, ui: HubUiState): string {
@@ -712,7 +741,7 @@ export function renderAbout(save: SaveData): string {
         </div>
         <div class="geo-divider"><span class="geo-divider-gem"></span></div>
         <p class="narrative-text" style="margin:0">
-          Crafted by F7 Developer for smooth 60 FPS portrait play, uniting 3D normal-mapped landship baking, positional steam-and-water hose engineering, 220 deterministic blueprints, and pure non-musical desert foley audio.
+          Crafted by F7 Developer for smooth 60 FPS portrait play, uniting 3D normal-mapped landship baking, 3-lane articulated convoy tactics, positional steam-and-water hose loops, 220 blueprints, and pure non-musical desert foley audio.
         </p>
 
         <div class="recess-panel" style="width:100%;padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px">

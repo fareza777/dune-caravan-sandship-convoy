@@ -255,8 +255,8 @@ html[data-theme='dark'] .sandstone-plate {
 }
 
 .brass-clasp:disabled {
-  opacity: 0.48;
-  filter: grayscale(0.45);
+  opacity: 0.68;
+  filter: saturate(0.45) brightness(0.92);
   cursor: not-allowed;
 }
 
@@ -987,8 +987,10 @@ html[data-theme='dark'] .map-parchment-table::before {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
+  overflow: hidden;
   min-height: 132px;
-  padding: 15px 14px 14px;
+  padding: 15px 15px 14px;
   background: url('/art/card_frame_bronze.webp') center/100% 100% no-repeat;
   border: none;
   color: #1f0e04;
@@ -1032,13 +1034,17 @@ html[data-theme='dark'] .map-parchment-table::before {
 
 .tablet-name {
   font-family: var(--font-display);
-  font-size: 10.5px;
+  font-size: 9.8px;
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.12;
   color: #1e0d03;
   margin-top: 2px;
-  max-width: 100%;
-  overflow-wrap: break-word;
+  width: 100%;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .tablet-tag {
@@ -1150,6 +1156,124 @@ html[data-theme='dark'] .rarity-Common { color: #dbc3a2; }
 html[data-theme='dark'] .rarity-Uncommon { color: #5ce6bd; }
 html[data-theme='dark'] .rarity-Rare { color: #75d4ff; }
 html[data-theme='dark'] .rarity-Masterwork { color: #ffd466; }
+
+/* ============================================================================
+   v2.0 PERSISTENT BOTTOM ENGRAVED BRASS NAVIGATION RAIL & COMBAT TACTICAL BAR
+   ============================================================================ */
+.brass-nav-rail {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 6px 8px calc(var(--safe-bottom) + var(--ad-banner-h) + 6px);
+  background: linear-gradient(180deg, #4b2810 0%, #261306 100%);
+  border-top: 2px solid #d99d3f;
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.32);
+  z-index: 30;
+}
+
+.nav-rail-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 5px 2px;
+  border-radius: 8px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: #e8cfa4;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.nav-rail-btn.active {
+  background: linear-gradient(180deg, rgba(224, 152, 58, 0.34), rgba(140, 72, 20, 0.45));
+  border-color: #f0bc58;
+  color: #fff6dc;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 198, 0.45);
+}
+
+.nav-rail-btn:active {
+  transform: scale(0.94);
+}
+
+/* Combat Lane-Swerve Rudder & Locomotive Ultimate Throttle Bar */
+.combat-tactical-bar {
+  display: grid;
+  grid-template-columns: 78px 1fr 78px;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.ultimate-lever-btn {
+  position: relative;
+  overflow: hidden;
+  min-height: 40px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 2px solid #a8712c;
+  background: linear-gradient(180deg, #361d0c, #1d0e04);
+  color: #f8e2b2;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ultimate-lever-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #c96818, #f2b43c);
+  opacity: 0.42;
+  transition: width 0.18s ease-out;
+  pointer-events: none;
+}
+
+.ultimate-lever-btn.ready {
+  border-color: #ffe285;
+  background: linear-gradient(180deg, #e59930, #a84d12);
+  color: #fffcf0;
+  box-shadow: 0 0 16px rgba(255, 190, 62, 0.85);
+  animation: ultPulse 1.1s infinite ease-in-out;
+}
+
+.ultimate-lever-btn.ready .ultimate-lever-fill {
+  opacity: 0;
+}
+
+@keyframes ultPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+.synergy-hint-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #1b8c8d, #115f63);
+  color: #e6fffd;
+  font-size: 11px;
+  font-weight: 800;
+  margin-top: 3px;
+}
+
+.hub-screen.with-rail,
+.subscreen.with-rail {
+  padding-bottom: 10px;
+}
 
 .safe-ad-spacer {
   position: absolute;

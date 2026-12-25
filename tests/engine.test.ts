@@ -7,14 +7,21 @@ import {
   DAILY_REWARDS,
   LEAD_LOCOMOTIVES,
 } from '../src/data/catalog';
-import { CombatEngine } from '../src/engine/combatEngine';
-import { generateBazaarStock, generateBiomeMap } from '../src/engine/mapGenerator';
+import { CombatEngine, LANE_XS } from '../src/engine/combatEngine';
+import {
+  generateBazaarStock,
+  generateBiomeMap,
+  generatePostCombatDraft,
+} from '../src/engine/mapGenerator';
 import {
   claimDailyReward,
   computeOfflineRewards,
   createCarriageInstance,
   createDefaultSave,
+  getDifficultyModifierSummary,
+  getGuildRankInfo,
   hydrateSaveFromNative,
+  migrateSave,
   serializeSaveForNative,
   startNewExpedition,
 } from '../src/engine/saveSystem';
@@ -151,5 +158,83 @@ describe('Expedition Map, Combat Simulation & Save Integrity', () => {
     const stockA = generateBazaarStock(run, 42, false);
     const stockB = generateBazaarStock(run, 42, false);
     expect(stockA.items.map((x) => x.item.id)).toEqual(stockB.items.map((x) => x.item.id));
+  });
+});
+
+describe('v2.0 Flagship Overhaul Mechanics (Steering, Ultimates, Slow-Mo, Forge, Drafts & Meta)', () => {
+  it('steers articulated convoy across 3 dune lanes with snake-following carriages', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    const node = run.mapNodes.find((n) => n.available)!;
+    const engine = new CombatEngine(run, node);
+
+    expect(engine.laneIndex).toBe(0);
+    expect(engine.steerLane(1)).toBe(true);
+    expect(engine.laneIndex).toBe(1);
+    expect(engine.steerLane(1)).toBe(false); // clamped at right lane (+1)
+
+    for (let i = 0; i < 60; i++) engine.step(1 / 60);
+    const snap = engine.getSnapshot();
+    expect(snap.locoX).toBeGreaterThan(LANE_XS[0] + 50);
+    expect(snap.carriageCoords[0].x).toBeGreaterThan(LANE_XS[0] + 30);
+
+    expect(engine.steerLane(-1)).toBe(true);
+    expect(engine.steerLane(-1)).toBe(true);
+    expect(engine.laneIndex).toBe(-1);
+  });
+
+  it('supports 0.25x tactical slow-mo, 1.5x battle speed, and Locomotive Signature Ultimates', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_siege', 'expedition', 1);
+    const node = run.mapNodes.find((n) => n.available)!;
+    const engine = new CombatEngine(run, node);
+
+    expect(engine.toggleSpeed()).toBe(1.5);
+    expect(engine.speedMultiplier).toBe(1.5);
+
+    const t0 = engine.timeElapsed;
+    engine.tacticalSlowMo = true;
+    engine.step(0.04);
+    const dtSlow = engine.timeElapsed - t0;
+    engine.tacticalSlowMo = false;
+    const t1 = engine.timeElapsed;
+    engine.step(0.04);
+    const dtFast = engine.timeElapsed - t1;
+    expect(dtSlow).toBeLessThan(dtFast * 0.5);
+
+    expect(engine.triggerLocomotiveUltimate()).toBe(false); // below 100%
+    engine.ultimateCharge = 100;
+    expect(engine.triggerLocomotiveUltimate()).toBe(true);
+    expect(engine.ultimateCharge).toBe(0);
+    expect(engine.projectiles.some((p) => p.fromPlayer && p.kind === 'mortar')).toBe(true);
+  });
+
+  it('scales Mk II / Mk III Forged Carriages, generates Post-Combat Drafts & migrates v1 saves', () => {
+    const save = createDefaultSave();
+    save.workshop = { hullPlating: 3, boilerTuning: 2, bazaarCharter: 2, salvageCranes: 2 };
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 5);
+    expect(run.tradeBrass).toBeGreaterThanOrEqual(130); // includes bazaarCharter stipend
+
+    const baseSyn = evaluateConvoySynergies(run);
+    run.carriages[0].upgradeLevel = 3;
+    const mk3Syn = evaluateConvoySynergies(run);
+    expect(mk3Syn.carriages[0].fireRateMult).toBeGreaterThan(baseSyn.carriages[0].fireRateMult);
+    expect(mk3Syn.carriages[0].damageMult).toBeGreaterThan(baseSyn.carriages[0].damageMult);
+
+    const skirmishDraft = generatePostCombatDraft(run, 101, false, false);
+    const bossVault = generatePostCombatDraft(run, 202, true, false);
+    expect(skirmishDraft.length).toBe(3);
+    expect(bossVault.length).toBe(3);
+    expect(bossVault.every((d) => d.item.category === 'relic')).toBe(true);
+
+    const rankLow = getGuildRankInfo(0);
+    const rankHigh = getGuildRankInfo(950);
+    expect(rankHigh.level).toBeGreaterThan(rankLow.level);
+    expect(getDifficultyModifierSummary(5)).toContain('+');
+
+    const migrated = migrateSave({ schemaVersion: 1, guildBrass: 500 });
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.guildBrass).toBe(500);
+    expect(migrated.workshop.hullPlating).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { BIOMES, CARRIAGE_BY_ID, LOCOMOTIVE_BY_ID, TURRET_BY_ID } from '../data/catalog';
 import type { ActiveRunState, ThemeMode } from '../data/types';
-import { WORLD_H, WORLD_W, type CombatSnapshot } from '../engine/combatEngine';
+import { LANE_XS, WORLD_H, WORLD_W, type CombatSnapshot } from '../engine/combatEngine';
 
 interface SpriteRect {
   x: number;
@@ -34,6 +34,7 @@ void main() {
 }
 `;
 
+// v2.0 High-Speed Organic Sculpted Saharan Dunes (5 noise lookups/px + hardware dFdx/dFdy slope normals -> locked 60 FPS!)
 const TERRAIN_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -43,9 +44,10 @@ uniform float uTime;
 uniform float uScroll;
 uniform float uDarkMode;
 uniform float uWindAngle;
+uniform float uBiomeIdx;
 uniform vec3 uSandLight;
 uniform vec3 uSandShadow;
-uniform vec2 uConvoyCenter; // normalized 0..1
+uniform vec2 uConvoyCenter;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -62,55 +64,85 @@ float noise(vec2 p) {
   );
 }
 
+float fbm2(vec2 p) {
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  float v = 0.64 * noise(p);
+  v += 0.36 * noise(rot * p * 2.08 + vec2(1.7, 3.1));
+  return v;
+}
+
 void main() {
-  // Subtle desert mirage / heat-haze distortion near upper horizon in sunlit mode
-  float hazeMask = smoothstep(0.55, 0.98, vUv.y) * (1.0 - uDarkMode * 0.72);
+  // Subtle sunlit mirage heat-haze near upper horizon
+  float hazeMask = smoothstep(0.62, 0.99, vUv.y) * (1.0 - uDarkMode * 0.78);
   vec2 uv = vUv;
-  uv.x += sin(vUv.y * 42.0 - uTime * 3.8) * 0.0026 * hazeMask;
+  uv.x += sin(vUv.y * 36.0 - uTime * 3.4) * 0.0022 * hazeMask;
 
-  // World-scrolling dune coordinate
-  vec2 p = vec2(uv.x * 4.2, uv.y * 7.4 + uScroll * 0.0115);
+  // World-scrolling organic Saharan barchan crescent dunes (5 noise lookups total!)
+  vec2 wp = vec2(uv.x * 2.5, uv.y * 4.4 + uScroll * 0.0068);
+  float w1 = noise(wp * 0.78);
+  vec2 warp = vec2(w1, noise(wp * 0.78 + vec2(4.6, 1.9)));
+  float ridgeA = 1.0 - abs(fbm2(wp + warp * 0.92) * 2.0 - 1.0);
+  float ridgeB = noise(wp * 2.35 - warp * 0.55);
+  float h = clamp(ridgeA * 0.68 + ridgeB * 0.32, 0.0, 1.0);
 
-  // Rolling wind-sculpted desert dunes
-  float dune1 = sin(p.y * 1.9 + sin(p.x * 1.4) * 1.35 + noise(p * 0.65) * 1.8);
-  float dune2 = sin(p.y * 4.3 - p.x * 1.1 + noise(p * 1.4) * 1.2) * 0.35;
-  float slope = clamp((dune1 + dune2) * 0.5 + 0.5, 0.0, 1.0);
+  // Zero-cost hardware derivative slope normal (crisp directional desert sun shading, ZERO zebra stripes!)
+  vec3 duneN = normalize(vec3(-dFdx(h) * 240.0, -dFdy(h) * 240.0, 1.0));
+  vec3 sunDir = normalize(mix(vec3(-0.56, 0.44, 0.70), vec3(0.45, 0.40, 0.80), uDarkMode));
+  float ndl = clamp(dot(duneN, sunDir) * 0.5 + 0.5, 0.0, 1.0);
 
-  // Anisotropic fine wind-blown sand ripples
-  float rippleFreq = p.y * 36.0 + p.x * 11.0 * cos(uWindAngle) + noise(p * 4.2) * 2.4;
-  float ripple = sin(rippleFreq) * 0.5 + 0.5;
-  float grain = noise(p * 34.0) * 0.08 - 0.04;
+  // Subtle wind-swept fine sand ripples modulated organically by warp field
+  float fineRipple = sin(wp.y * 52.0 + wp.x * 16.0 * cos(uWindAngle) + warp.x * 8.5) * 0.5 + 0.5;
+  float silicaGrain = (hash(floor(wp * 64.0)) - 0.5) * 0.036;
 
-  vec3 col = mix(uSandShadow, uSandLight, smoothstep(0.14, 0.88, slope));
-  col += (ripple - 0.5) * (uDarkMode > 0.5 ? 0.032 : 0.062);
-  col += grain;
+  // Rich warm golden-sandstone / moonlit-indigo base
+  vec3 col = mix(uSandShadow, uSandLight, smoothstep(0.18, 0.86, ndl * 0.70 + h * 0.30));
+  col += (fineRipple - 0.5) * (uDarkMode > 0.5 ? 0.024 : 0.042);
+  col += silicaGrain;
 
-  // Subtle sunlit specular sparkle on dune crests (or cool moonlight rim in dark mode)
-  float crestGlint = pow(smoothstep(0.76, 1.0, slope), 3.0) * ripple;
-  vec3 glintCol = mix(vec3(1.0, 0.95, 0.80), vec3(0.45, 0.58, 0.82), uDarkMode);
-  col += glintCol * crestGlint * (uDarkMode > 0.5 ? 0.14 : 0.22);
+  // Crisp sunlit crest silica glint
+  float crest = pow(smoothstep(0.68, 0.97, ndl * h), 2.4);
+  vec3 glintTint = mix(vec3(1.0, 0.92, 0.72), vec3(0.42, 0.58, 0.86), uDarkMode);
+  col += glintTint * crest * (uDarkMode > 0.5 ? 0.16 : 0.22);
 
-  // Twin caterpillar tread track ruts trailing cleanly behind the vertical sandship convoy!
-  float trackDx = abs(uv.x - uConvoyCenter.x);
-  float behindConvoy = smoothstep(uConvoyCenter.y + 0.02, uConvoyCenter.y - 0.06, uv.y);
-  float rut = exp(-pow((trackDx - 0.048) / 0.015, 2.0)) * behindConvoy;
-  float cleatMark = 0.72 + 0.28 * sin(p.y * 52.0);
-  col = mix(col, uSandShadow * 0.72, rut * cleatMark * 0.52);
-
-  // Warm oil-lantern ground glow around convoy in Dark Mode!
-  if (uDarkMode > 0.5) {
-    float distConvoy = length((uv - vec2(uConvoyCenter.x, uConvoyCenter.y - 0.06)) * vec2(1.0, 0.62));
-    float lanternGlow = exp(-distConvoy * distConvoy * 14.0);
-    col += vec3(0.42, 0.24, 0.07) * lanternGlow;
-  } else {
-    // Atmospheric horizon warmth at very top of battlefield
-    float horizon = smoothstep(0.74, 1.0, vUv.y);
-    col = mix(col, vec3(0.98, 0.92, 0.78), horizon * 0.34);
+  // Distinct Biome Flank Borders (Citadel Oasis turquoise canals / Red Canyon rock ledges)
+  float edgeDist = min(uv.x, 1.0 - uv.x);
+  float edgeMask = smoothstep(0.095, 0.02, edgeDist + (warp.x - 0.5) * 0.03);
+  if (uBiomeIdx > 2.5) {
+    vec3 oasisWater = mix(vec3(0.12, 0.62, 0.64), vec3(0.07, 0.30, 0.38), uDarkMode);
+    float shimmer = 0.88 + 0.12 * sin(wp.y * 24.0 - uTime * 3.0);
+    col = mix(col, oasisWater * shimmer, edgeMask * 0.85);
+  } else if (uBiomeIdx > 0.5) {
+    vec3 ledge = mix(uSandShadow * 0.62, uSandShadow * 0.5, uDarkMode);
+    col = mix(col, ledge, edgeMask * 0.72);
   }
 
-  // Subtle geometric vignette to keep center convoy readability razor-sharp
-  float vig = smoothstep(0.92, 0.28, length((vUv - 0.5) * vec2(1.15, 0.9)));
-  col *= mix(0.86, 1.0, vig);
+  // Twin caterpillar tread ruts trailing behind current convoy lane!
+  float trackDx = abs(uv.x - uConvoyCenter.x);
+  float behindConvoy = smoothstep(uConvoyCenter.y + 0.02, uConvoyCenter.y - 0.07, uv.y);
+  float rut = exp(-pow((trackDx - 0.056) / 0.015, 2.0)) * behindConvoy;
+  float cleats = 0.72 + 0.28 * sin(wp.y * 74.0);
+  col = mix(col, uSandShadow * 0.66, rut * cleats * 0.54);
+
+  // Subtle carved guide tracks for the 3 steering lanes
+  for (int i = -1; i <= 1; i++) {
+    float lx = 0.5 + float(i) * (93.0 / 450.0);
+    float laneLine = exp(-pow((uv.x - lx) / 0.004, 2.0));
+    col = mix(col, mix(uSandShadow, vec3(0.45, 0.56, 0.78), uDarkMode), laneLine * 0.06);
+  }
+
+  // Warm golden oil-lantern spill across moonlit dunes in Dark Mode!
+  if (uDarkMode > 0.5) {
+    float dConvoy = length((uv - vec2(uConvoyCenter.x, uConvoyCenter.y - 0.08)) * vec2(1.0, 0.55));
+    float lanternGlow = exp(-dConvoy * dConvoy * 12.5);
+    col += vec3(0.48, 0.28, 0.08) * lanternGlow;
+  } else {
+    float horizon = smoothstep(0.78, 1.0, vUv.y);
+    col = mix(col, vec3(0.98, 0.90, 0.74), horizon * 0.26);
+  }
+
+  // Rich painterly vignette for crisp center-arena readability
+  float vig = smoothstep(0.96, 0.32, length((vUv - 0.5) * vec2(1.12, 0.88)));
+  col *= mix(0.84, 1.0, vig);
 
   outColor = vec4(col, 1.0);
 }
@@ -118,13 +150,13 @@ void main() {
 
 const SPRITE_VS = `#version 300 es
 precision highp float;
-layout(location = 0) in vec2 aCorner; // -0.5..0.5
+layout(location = 0) in vec2 aCorner;
 
 uniform vec2 uViewport;
 uniform vec2 uPos;
 uniform vec2 uSize;
 uniform float uAngle;
-uniform vec4 uUvRect; // u0, v0, u1, v1
+uniform vec4 uUvRect;
 
 out vec2 vUv;
 out vec2 vWorldPos;
@@ -138,7 +170,7 @@ void main() {
   vWorldPos = worldPos;
 
   vec2 ndc = (worldPos / uViewport) * 2.0 - 1.0;
-  ndc.y = -ndc.y; // Top-left origin matching logical battlefield coordinates!
+  ndc.y = -ndc.y;
   gl_Position = vec4(ndc, 0.0, 1.0);
 
   vec2 t = aCorner + 0.5;
@@ -146,6 +178,7 @@ void main() {
 }
 `;
 
+// v2.0 High-Contrast Sculpted PBR Shader (rich hammered-copper saturation + crisp silhouette pop!)
 const SPRITE_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -155,7 +188,7 @@ out vec4 outColor;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uAO;
-uniform sampler2D uMask; // R=Roughness, G=Metallic, B=Emissive Lantern Glow
+uniform sampler2D uMask;
 
 uniform float uAngle;
 uniform float uDarkMode;
@@ -169,72 +202,67 @@ void main() {
   if (albedoSample.a < 0.04) discard;
 
   if (uIsShadow > 0.5) {
-    float sAlpha = albedoSample.a * (uDarkMode > 0.5 ? 0.42 : 0.28);
-    outColor = vec4(0.16, 0.10, 0.05, sAlpha);
+    float sAlpha = albedoSample.a * (uDarkMode > 0.5 ? 0.50 : 0.34);
+    outColor = vec4(0.14, 0.08, 0.03, sAlpha);
     return;
   }
 
-  vec3 base = albedoSample.rgb;
+  // Deepen washed-out specular whites into rich physical copper, alabaster & cedar tones!
+  vec3 raw = albedoSample.rgb;
+  float luma = dot(raw, vec3(0.299, 0.587, 0.114));
+  vec3 base = mix(vec3(luma), raw, 1.24) * 0.91;
+
   vec3 nRaw = texture(uNormal, vUv).rgb * 2.0 - 1.0;
-  float ao = mix(0.45, 1.0, texture(uAO, vUv).r);
+  float ao = mix(0.32, 1.0, pow(texture(uAO, vUv).r, 1.25));
   vec3 mask = texture(uMask, vUv).rgb;
   float roughness = clamp(mask.r, 0.10, 0.95);
   float metallic = mask.g;
   float emissive = mask.b;
 
-  // Rotate normal XY into screen space matching sprite orientation
   float c = cos(uAngle);
   float s = sin(uAngle);
   vec3 N = normalize(vec3(
     nRaw.x * c - nRaw.y * s,
     -(nRaw.x * s + nRaw.y * c),
-    max(0.18, nRaw.z)
+    max(0.16, nRaw.z)
   ));
-
   vec3 V = vec3(0.0, 0.0, 1.0);
 
-  // Directional Sun (Light Mode) vs Cool Moon + Warm Oil Lanterns (Dark Mode)
-  vec3 sunDir = normalize(mix(
-    vec3(-0.48, -0.44, 0.76),
-    vec3(0.36, -0.42, 0.83),
-    uDarkMode
-  ));
-  vec3 keyColor = mix(vec3(1.16, 1.08, 0.94), vec3(0.50, 0.60, 0.84), uDarkMode);
-  vec3 ambColor = mix(vec3(0.56, 0.52, 0.45), vec3(0.24, 0.27, 0.38), uDarkMode);
+  vec3 sunDir = normalize(mix(vec3(-0.50, -0.44, 0.74), vec3(0.38, -0.42, 0.82), uDarkMode));
+  vec3 keyColor = mix(vec3(1.18, 1.04, 0.86), vec3(0.52, 0.64, 0.90), uDarkMode);
+  vec3 ambColor = mix(vec3(0.46, 0.40, 0.34), vec3(0.22, 0.26, 0.40), uDarkMode);
 
   float ndl = max(dot(N, sunDir), 0.0);
   vec3 H = normalize(sunDir + V);
-  float shininess = mix(96.0, 12.0, roughness);
-  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.28, 1.35, metallic);
+  float shininess = mix(92.0, 14.0, roughness);
+  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.22, 1.38, metallic);
 
-  // Subtle sunlit copper glint sweep across moving armor plates
-  float glintWave = 0.85 + 0.15 * sin(uTime * 2.4 + vWorldPos.y * 0.04);
-  vec3 specColor = mix(vec3(1.0, 0.96, 0.88), base * 1.45, metallic) * keyColor;
+  float glintWave = 0.86 + 0.14 * sin(uTime * 2.5 + vWorldPos.y * 0.04);
+  vec3 specColor = mix(vec3(1.0, 0.94, 0.82), base * 1.55, metallic) * keyColor;
 
-  vec3 lit = base * (ambColor + keyColor * ndl * 0.85) * ao;
-  lit += specColor * spec * glintWave * (uDarkMode > 0.5 ? 0.55 : 0.85);
+  vec3 lit = base * (ambColor + keyColor * ndl * 0.92) * ao;
+  lit += specColor * spec * glintWave * (uDarkMode > 0.5 ? 0.58 : 0.82);
 
-  // Turquoise sky/oasis rim highlight on metallic edges
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5);
-  lit += mix(vec3(0.14, 0.46, 0.48), vec3(0.20, 0.30, 0.52), uDarkMode) * rim * (0.28 + 0.35 * metallic);
+  // Subtle warm bronze silhouette edge darkening on grazing angles so vehicles POP over bright dunes!
+  float edgeDark = smoothstep(0.0, 0.45, max(dot(N, V), 0.0));
+  lit *= mix(0.68, 1.0, edgeDark);
 
-  // Oil-Lantern & Furnace Emissive Glow (extra warm in Dark Mode!)
-  vec3 lanternCol = vec3(1.0, 0.72, 0.25);
-  lit += lanternCol * emissive * mix(0.55, 1.85, uDarkMode);
+  // Turquoise oasis sky rim highlight on metal
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+  lit += mix(vec3(0.10, 0.46, 0.48), vec3(0.22, 0.34, 0.62), uDarkMode) * rim * (0.22 + 0.38 * metallic);
+
+  // Emissive Oil-Lantern & Furnace Glow
+  lit += vec3(1.0, 0.70, 0.22) * emissive * mix(0.65, 2.05, uDarkMode);
   if (uDarkMode > 0.5) {
-    // Warm local deck oil-lamp bounce across metallic copper decks
-    lit += vec3(0.24, 0.14, 0.04) * (0.4 + metallic * 0.6) * ao;
+    lit += vec3(0.28, 0.16, 0.04) * (0.4 + metallic * 0.65) * ao;
   }
 
-  // Pressure-Booster / Overdrive amber edge pulse
   if (uBoostGlow > 0.01) {
-    float pulse = 0.5 + 0.5 * sin(uTime * 8.0);
-    lit += vec3(0.95, 0.58, 0.12) * uBoostGlow * (0.16 + 0.18 * pulse);
+    float pulse = 0.5 + 0.5 * sin(uTime * 8.5);
+    lit += vec3(0.98, 0.60, 0.14) * uBoostGlow * (0.18 + 0.20 * pulse);
   }
 
-  // Crisp impact hit flash
-  lit = mix(lit, vec3(1.0, 0.94, 0.82), clamp(uHitFlash, 0.0, 1.0) * 0.78);
-
+  lit = mix(lit, vec3(1.0, 0.95, 0.82), clamp(uHitFlash, 0.0, 1.0) * 0.82);
   outColor = vec4(lit, albedoSample.a);
 }
 `;
@@ -260,14 +288,12 @@ export class WebGLConvoyRenderer {
   private ready = false;
   private dpr = 1;
 
-  // Cached uniform locations
   private tLoc: Record<string, WebGLUniformLocation | null> = {};
   private sLoc: Record<string, WebGLUniformLocation | null> = {};
 
-  // Visual drag highlight
   dragFromIndex: number | null = null;
   dragHoverIndex: number | null = null;
-  selectedOrderCarriageTarget: boolean = false;
+  selectedOrderCarriageTarget = false;
 
   constructor(glCanvas: HTMLCanvasElement, fxCanvas: HTMLCanvasElement) {
     this.glCanvas = glCanvas;
@@ -317,7 +343,10 @@ export class WebGLConvoyRenderer {
       this.terrainProg = this.linkProgram(gl, TERRAIN_VS, TERRAIN_FS);
       this.spriteProg = this.linkProgram(gl, SPRITE_VS, SPRITE_FS);
 
-      for (const name of ['uTime', 'uScroll', 'uDarkMode', 'uWindAngle', 'uSandLight', 'uSandShadow', 'uConvoyCenter']) {
+      for (const name of [
+        'uTime', 'uScroll', 'uDarkMode', 'uWindAngle', 'uBiomeIdx',
+        'uSandLight', 'uSandShadow', 'uConvoyCenter',
+      ]) {
         this.tLoc[name] = gl.getUniformLocation(this.terrainProg, name);
       }
       for (const name of [
@@ -384,7 +413,6 @@ export class WebGLConvoyRenderer {
       this.loadImage('./sprites/convoy_mask.png'),
       this.loadImage('./art/vfx_flipbook.webp'),
     ]);
-
     this.atlas = atlasResp;
     this.fallbackAlbedoImg = albedoImg;
     this.vfxFlipbookImg = vfxImg;
@@ -412,7 +440,6 @@ export class WebGLConvoyRenderer {
     }
   }
 
-  /** Converts pointer CSS coordinates on the canvas into logical WORLD_W x WORLD_H space. */
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.fxCanvas.getBoundingClientRect();
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
@@ -426,7 +453,6 @@ export class WebGLConvoyRenderer {
     const biome = BIOMES[run.biomeIndex % BIOMES.length];
     const loco = LOCOMOTIVE_BY_ID[run.locomotiveId];
 
-    // Subtle micro screen shake on ram impacts & boss blasts
     let shakeX = 0;
     let shakeY = 0;
     if (snap.shakeTimer > 0) {
@@ -440,7 +466,6 @@ export class WebGLConvoyRenderer {
       this.renderFallback2D(snap, run, biome, loco?.sprite ?? 'loco_rammer', isDark, shakeX, shakeY);
     }
 
-    // Crisp 2D Tactical & VFX Overlay (Hoses, Pulses, Reticle, Projectiles, Flipbook VFX, HP Bars)
     this.renderOverlay(snap, run, isDark, shakeX, shakeY);
   }
 
@@ -479,24 +504,21 @@ export class WebGLConvoyRenderer {
     const gl = this.gl!;
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
 
-    // --- PASS 1: Animated Desert Dunes + Sand Ripples + Mirage Heat-Haze ---
+    // PASS 1: Organic Multi-Octave FBM Sculpted Dunes + Biome Flanks + Mirage Heat-Haze
     gl.useProgram(this.terrainProg!);
     gl.uniform1f(this.tLoc.uTime, snap.timeElapsed);
     gl.uniform1f(this.tLoc.uScroll, snap.duneScroll);
     gl.uniform1f(this.tLoc.uDarkMode, isDark ? 1.0 : 0.0);
     gl.uniform1f(this.tLoc.uWindAngle, snap.windAngle);
+    gl.uniform1f(this.tLoc.uBiomeIdx, run.biomeIndex % 4);
     const sandLight = isDark ? biome.sandColorDark : biome.sandColorLight;
     const sandShadow = isDark ? biome.duneShadowDark : biome.duneShadowLight;
     gl.uniform3f(this.tLoc.uSandLight, sandLight[0], sandLight[1], sandLight[2]);
     gl.uniform3f(this.tLoc.uSandShadow, sandShadow[0], sandShadow[1], sandShadow[2]);
-    gl.uniform2f(
-      this.tLoc.uConvoyCenter,
-      snap.locoX / WORLD_W,
-      1.0 - snap.locoY / WORLD_H,
-    );
+    gl.uniform2f(this.tLoc.uConvoyCenter, snap.locoX / WORLD_W, 1.0 - snap.locoY / WORLD_H);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // --- PASS 2 & 3: Grounded Shadows + Full 4-Map PBR Normal-Mapped 2.5D Sprites ---
+    // PASS 2 & 3: Grounded Drop Shadows + Sculpted 4-Map PBR 2.5D Sprites
     gl.useProgram(this.spriteProg!);
     gl.bindVertexArray(this.quadVao!);
     gl.uniform2f(this.sLoc.uViewport, WORLD_W, WORLD_H);
@@ -519,32 +541,32 @@ export class WebGLConvoyRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.texMask);
     gl.uniform1i(this.sLoc.uMask, 3);
 
-    const shOffX = isDark ? -6 : 9;
-    const shOffY = isDark ? 7 : 10;
+    const shOffX = isDark ? -7 : 10;
+    const shOffY = isDark ? 8 : 11;
 
-    // 1. Desert Mesas & Ruins (Shadows then PBR Meshes)
+    // 1. Desert Mesas & Ruins
     for (const prop of snap.props) {
-      const sz = 92 * prop.scale;
+      const sz = 96 * prop.scale;
       this.drawGlSprite(prop.sprite, prop.x + shakeX + shOffX, prop.y + shakeY + shOffY, sz, prop.rot, 0, 0, true);
       this.drawGlSprite(prop.sprite, prop.x + shakeX, prop.y + shakeY, sz, prop.rot, 0, 0, false);
     }
 
-    // 2. Enemy Raiders & Mega-Crawler Bosses (with smooth spawnScale entrance pop tween!)
+    // 2. Enemy Raiders & Mega-Crawler Bosses (~18% bolder diorama scale!)
     for (const e of snap.enemies) {
-      const baseSz = e.isBoss ? 152 : e.isElite ? 84 : e.sprite === 'enemy_skiff' ? 64 : 76;
+      const baseSz = e.isBoss ? 168 : e.isElite ? 96 : e.sprite === 'enemy_skiff' ? 74 : 88;
       const sz = baseSz * (0.4 + 0.6 * Math.min(1, e.spawnScale));
       this.drawGlSprite(e.sprite, e.x + shakeX + shOffX, e.y + shakeY + shOffY, sz, e.angle, 0, 0, true);
       this.drawGlSprite(e.sprite, e.x + shakeX, e.y + shakeY, sz, e.angle, e.hitFlash, e.isElite ? 0.35 : 0, false);
     }
 
-    // 3. Player Linked Convoy Carriages (Rear -> Front for crisp 2.5D overlap)
+    // 3. Articulated Snake-Following Convoy Carriages
     for (let i = run.carriages.length - 1; i >= 0; i--) {
       const car = run.carriages[i];
       const def = CARRIAGE_BY_ID[car.defId];
       const coord = snap.carriageCoords[i];
       if (!def || !coord) continue;
       const stats = snap.synergy.carriages[i];
-      const sway = Math.sin(snap.timeElapsed * 4.2 + i * 0.9) * 1.4;
+      const sway = Math.sin(snap.timeElapsed * 4.2 + i * 0.9) * 1.2;
       const cx = coord.x + sway + shakeX;
       const cy = coord.y + shakeY;
       const boost =
@@ -556,26 +578,25 @@ export class WebGLConvoyRenderer {
               ? 0.35
               : 0.0;
 
-      this.drawGlSprite(def.sprite, cx + shOffX, cy + shOffY, 74, 0, 0, 0, true);
-      this.drawGlSprite(def.sprite, cx, cy, 74, 0, 0, boost, false);
+      this.drawGlSprite(def.sprite, cx + shOffX, cy + shOffY, 86, coord.tilt, 0, 0, true);
+      this.drawGlSprite(def.sprite, cx, cy, 86, coord.tilt, 0, boost, false);
 
-      // Independent Rotating 3D Baked Roof Turret!
       if (car.turretId) {
         const tDef = TURRET_BY_ID[car.turretId];
         if (tDef) {
-          const rx = -Math.sin(car.turretAngle) * car.recoil * 4;
-          const ry = Math.cos(car.turretAngle) * car.recoil * 4;
-          this.drawGlSprite(tDef.sprite, cx + rx, cy + ry - 2, 54, car.turretAngle, 0, boost * 0.6, false);
+          const rx = -Math.sin(car.turretAngle) * car.recoil * 4.5;
+          const ry = Math.cos(car.turretAngle) * car.recoil * 4.5;
+          this.drawGlSprite(tDef.sprite, cx + rx, cy + ry - 2, 62, car.turretAngle, 0, boost * 0.6, false);
         }
       }
     }
 
-    // 4. Lead Locomotive (with forward Ramming Lunge!)
+    // 4. Articulated Lead Locomotive
     const lx = snap.locoX + shakeX;
     const ly = snap.locoY + snap.locoLungeY + shakeY;
     const ramGlow = snap.activeBuffs.ramSurgeTimer > 0 ? 1.0 : 0.0;
-    this.drawGlSprite(locoSprite, lx + shOffX, ly + shOffY, 88, 0, 0, 0, true);
-    this.drawGlSprite(locoSprite, lx, ly, 88, 0, 0, ramGlow, false);
+    this.drawGlSprite(locoSprite, lx + shOffX, ly + shOffY, 102, snap.locoTilt, 0, 0, true);
+    this.drawGlSprite(locoSprite, lx, ly, 102, snap.locoTilt, 0, ramGlow, false);
 
     gl.bindVertexArray(null);
   }
@@ -591,10 +612,8 @@ export class WebGLConvoyRenderer {
   ): void {
     const ctx = this.glCanvas.getContext('2d');
     if (!ctx || !this.fallbackAlbedoImg || !this.atlas) return;
-    const scaleX = this.glCanvas.width / WORLD_W;
-    const scaleY = this.glCanvas.height / WORLD_H;
     ctx.save();
-    ctx.scale(scaleX, scaleY);
+    ctx.scale(this.glCanvas.width / WORLD_W, this.glCanvas.height / WORLD_H);
     const c = isDark ? biome.sandColorDark : biome.sandColorLight;
     ctx.fillStyle = `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -608,16 +627,13 @@ export class WebGLConvoyRenderer {
       ctx.drawImage(this.fallbackAlbedoImg!, r.x, r.y, r.w, r.h, -sz / 2, -sz / 2, sz, sz);
       ctx.restore();
     };
-
-    for (const e of snap.enemies) {
-      draw2D(e.sprite, e.x, e.y, e.isBoss ? 140 : 68, e.angle);
-    }
+    for (const e of snap.enemies) draw2D(e.sprite, e.x, e.y, e.isBoss ? 156 : 82, e.angle);
     for (let i = run.carriages.length - 1; i >= 0; i--) {
       const def = CARRIAGE_BY_ID[run.carriages[i].defId];
       const cc = snap.carriageCoords[i];
-      if (def && cc) draw2D(def.sprite, cc.x, cc.y, 74, 0);
+      if (def && cc) draw2D(def.sprite, cc.x, cc.y, 84, cc.tilt);
     }
-    draw2D(locoSprite, snap.locoX, snap.locoY + snap.locoLungeY, 88, 0);
+    draw2D(locoSprite, snap.locoX, snap.locoY + snap.locoLungeY, 98, snap.locoTilt);
     ctx.restore();
   }
 
@@ -638,27 +654,53 @@ export class WebGLConvoyRenderer {
     ctx.scale(pw / WORLD_W, ph / WORLD_H);
     ctx.translate(shakeX, shakeY);
 
-    // 1. Live Positional Brass Coupling Hoses & Flowing Steam/Water Packets!
+    // 0. Persistent Scorched Sand Blast Craters scrolling down the dunes
+    for (const cr of snap.craters) {
+      const grad = ctx.createRadialGradient(cr.x, cr.y, cr.radius * 0.15, cr.x, cr.y, cr.radius);
+      grad.addColorStop(0, `rgba(26, 15, 7, ${cr.alpha})`);
+      grad.addColorStop(0.65, `rgba(74, 42, 18, ${cr.alpha * 0.55})`);
+      grad.addColorStop(1, 'rgba(74, 42, 18, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cr.x, cr.y, cr.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 0b. Subtle Active Lane Target Indicator ahead of Lead Locomotive
+    const targetX = LANE_XS[snap.laneIndex];
+    if (Math.abs(targetX - snap.locoX) > 6) {
+      ctx.strokeStyle = 'rgba(245, 198, 92, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(snap.locoX, snap.locoY - 36);
+      ctx.lineTo(targetX, snap.locoY - 82);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 1. Articulated Curved Brass Coupling Hoses & Flowing Steam/Water Pulses!
     for (const link of snap.synergy.links) {
       const fromPt =
         link.fromIndex === -1
-          ? { x: snap.locoX, y: snap.locoY + 26 + snap.locoLungeY }
+          ? { x: snap.locoX, y: snap.locoY + 30 + snap.locoLungeY }
           : {
               x: snap.carriageCoords[link.fromIndex]?.x ?? snap.locoX,
-              y: (snap.carriageCoords[link.fromIndex]?.y ?? snap.locoY) + 22,
+              y: (snap.carriageCoords[link.fromIndex]?.y ?? snap.locoY) + 25,
             };
       const toPt = {
         x: snap.carriageCoords[link.toIndex]?.x ?? snap.locoX,
-        y: (snap.carriageCoords[link.toIndex]?.y ?? snap.locoY) - 22,
+        y: (snap.carriageCoords[link.toIndex]?.y ?? snap.locoY) - 25,
       };
+      const midX = (fromPt.x + toPt.x) * 0.5;
+      const midY = (fromPt.y + toPt.y) * 0.5;
 
-      // Twin braided copper coupling hoses
-      for (const side of [-10, 10]) {
-        ctx.strokeStyle = '#5A3317';
-        ctx.lineWidth = 4.2;
+      for (const side of [-12, 12]) {
+        ctx.strokeStyle = '#4B2810';
+        ctx.lineWidth = 4.6;
         ctx.beginPath();
         ctx.moveTo(fromPt.x + side, fromPt.y);
-        ctx.lineTo(toPt.x + side, toPt.y);
+        ctx.quadraticCurveTo(midX + side, midY, toPt.x + side, toPt.y);
         ctx.stroke();
 
         ctx.strokeStyle =
@@ -668,38 +710,34 @@ export class WebGLConvoyRenderer {
               ? '#FFAE34'
               : link.visualKind === 'water'
                 ? '#2DA5A5'
-                : '#D9933B';
-        ctx.lineWidth = 2.0;
+                : '#E29E42';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(fromPt.x + side, fromPt.y);
-        ctx.lineTo(toPt.x + side, toPt.y);
+        ctx.quadraticCurveTo(midX + side, midY, toPt.x + side, toPt.y);
         ctx.stroke();
 
-        // Flowing pressurized pulse bead down the hose
-        const phase = (snap.timeElapsed * (link.isBoosted ? 3.4 : 2.1) + (side > 0 ? 0.5 : 0)) % 1;
+        const phase = (snap.timeElapsed * (link.isBoosted ? 3.5 : 2.2) + (side > 0 ? 0.5 : 0)) % 1;
         const bx = fromPt.x + side + (toPt.x - fromPt.x) * phase;
         const by = fromPt.y + (toPt.y - fromPt.y) * phase;
-        ctx.fillStyle = link.visualKind === 'loop' ? '#A4FFF7' : '#FFE799';
+        ctx.fillStyle = link.visualKind === 'loop' ? '#A4FFF7' : '#FFF0AE';
         ctx.beginPath();
-        ctx.arc(bx, by, link.isBoosted ? 3.2 : 2.3, 0, Math.PI * 2);
+        ctx.arc(bx, by, link.isBoosted ? 3.5 : 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Active Infinite Cooling-Steam Loop Glowing Geometric Ring!
       if (link.isCoolingLoop) {
-        const mx = (fromPt.x + toPt.x) * 0.5;
-        const my = (fromPt.y + toPt.y) * 0.5;
         const pulse = 1 + Math.sin(snap.timeElapsed * 5.2) * 0.14;
         ctx.save();
-        ctx.translate(mx, my);
-        ctx.rotate(snap.timeElapsed * 1.4);
-        ctx.strokeStyle = 'rgba(61, 219, 210, 0.85)';
-        ctx.lineWidth = 2;
+        ctx.translate(midX, midY);
+        ctx.rotate(snap.timeElapsed * 1.5);
+        ctx.strokeStyle = 'rgba(66, 232, 224, 0.9)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2;
-          const rx = Math.cos(a) * 14 * pulse;
-          const ry = Math.sin(a) * 14 * pulse;
+          const rx = Math.cos(a) * 15 * pulse;
+          const ry = Math.sin(a) * 15 * pulse;
           if (k === 0) ctx.moveTo(rx, ry);
           else ctx.lineTo(rx, ry);
         }
@@ -709,9 +747,10 @@ export class WebGLConvoyRenderer {
       }
     }
 
-    // 2. Carriage Drag-Reorder / Order-Target Highlights
+    // 2. Carriage Drag-Reorder / Mk Upgrade Chevrons / Booster Badges
     for (let i = 0; i < snap.carriageCoords.length; i++) {
       const cc = snap.carriageCoords[i];
+      const car = run.carriages[i];
       const stats = snap.synergy.carriages[i];
       if (this.dragFromIndex === i || this.dragHoverIndex === i || this.selectedOrderCarriageTarget) {
         ctx.strokeStyle =
@@ -720,64 +759,73 @@ export class WebGLConvoyRenderer {
             : this.selectedOrderCarriageTarget
               ? '#FFB84D'
               : '#F7D275';
-        ctx.lineWidth = this.dragHoverIndex === i ? 2.8 : 1.8;
+        ctx.lineWidth = this.dragHoverIndex === i ? 3.0 : 2.0;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.roundRect(cc.x - 32, cc.y - 25, 64, 50, 8);
+        ctx.roundRect(cc.x - 36, cc.y - 28, 72, 56, 9);
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      // Small crisp 2x badge on Pressure-Boosted artillery cars
       if (stats?.isPressureBoosted) {
-        ctx.fillStyle = 'rgba(42, 22, 8, 0.82)';
+        ctx.fillStyle = 'rgba(34, 17, 6, 0.88)';
         ctx.beginPath();
-        ctx.roundRect(cc.x + 22, cc.y - 22, 28, 15, 4);
+        ctx.roundRect(cc.x + 28, cc.y - 24, 34, 17, 5);
         ctx.fill();
         ctx.strokeStyle = '#F2B84B';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
-        ctx.fillStyle = '#FFE48A';
-        ctx.font = '700 9px monospace';
+        ctx.fillStyle = '#FFE999';
+        ctx.font = '800 10px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${stats.fireRateMult.toFixed(1)}x`, cc.x + 36, cc.y - 11.5);
+        ctx.fillText(`${stats.fireRateMult.toFixed(1)}x`, cc.x + 45, cc.y - 12);
+      }
+      if ((car?.upgradeLevel ?? 1) > 1) {
+        ctx.fillStyle = 'rgba(14, 62, 66, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(cc.x - 56, cc.y - 24, 28, 17, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#4CE6DE';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#C6FFFB';
+        ctx.font = '800 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Mk${car.upgradeLevel}`, cc.x - 42, cc.y - 12);
       }
     }
 
-    // 3. Telegraphed Enemy Mortar / Boss Barrage Target Rings
+    // 3. Telegraphed Enemy Mortar / Boss Barrage Target Rings (Dodge by Swerving Lanes!)
     for (const e of snap.enemies) {
       if (e.telegraphTimer > 0) {
-        const p = 1 - Math.min(1, e.telegraphTimer / 1.05);
-        ctx.strokeStyle = 'rgba(225, 76, 36, 0.88)';
-        ctx.fillStyle = 'rgba(225, 76, 36, 0.16)';
-        ctx.lineWidth = 2;
+        const p = 1 - Math.min(1, e.telegraphTimer / 1.18);
+        ctx.strokeStyle = 'rgba(235, 68, 30, 0.94)';
+        ctx.fillStyle = 'rgba(235, 68, 30, 0.18)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(e.telegraphX, e.telegraphY, 34, 0, Math.PI * 2);
+        ctx.arc(e.telegraphX, e.telegraphY, 38, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(e.telegraphX, e.telegraphY, 34 * (1 - p), 0, Math.PI * 2);
+        ctx.arc(e.telegraphX, e.telegraphY, 38 * (1 - p), 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
-    // 4. Engraved Brass Convoy Focus-Fire Reticle
+    // 4. Engraved Brass Focus-Fire Reticle
     if (snap.focusActive) {
-      const fx = snap.focusX;
-      const fy = snap.focusY;
-      const spin = snap.timeElapsed * 1.1;
       ctx.save();
-      ctx.translate(fx, fy);
-      ctx.strokeStyle = snap.activeBuffs.focusSalvoTimer > 0 ? '#FFE066' : '#C97A2B';
-      ctx.lineWidth = 1.8;
+      ctx.translate(snap.focusX, snap.focusY);
+      ctx.strokeStyle = snap.activeBuffs.focusSalvoTimer > 0 ? '#FFE678' : '#C97A2B';
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.rotate(spin);
+      ctx.rotate(snap.timeElapsed * 1.2);
       for (let k = 0; k < 4; k++) {
         const a = (k * Math.PI) / 2;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
-        ctx.lineTo(Math.cos(a) * 26, Math.sin(a) * 26);
+        ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15);
+        ctx.lineTo(Math.cos(a) * 28, Math.sin(a) * 28);
         ctx.stroke();
       }
       ctx.restore();
@@ -788,46 +836,46 @@ export class WebGLConvoyRenderer {
       ctx.save();
       if (p.fromPlayer) {
         if (p.kind === 'mirror') {
-          ctx.strokeStyle = '#FFF5C2';
+          ctx.strokeStyle = '#FFF7CC';
           ctx.shadowColor = '#FFB833';
-          ctx.shadowBlur = 10;
-          ctx.lineWidth = 3.2;
+          ctx.shadowBlur = 12;
+          ctx.lineWidth = 3.6;
           ctx.beginPath();
-          ctx.moveTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+          ctx.moveTo(p.x - p.vx * 0.036, p.y - p.vy * 0.036);
           ctx.lineTo(p.x, p.y);
           ctx.stroke();
         } else if (p.kind === 'mortar') {
-          const arc = Math.sin(Math.min(1, p.life / p.maxLife) * Math.PI) * 18;
+          const arc = Math.sin(Math.min(1, p.life / p.maxLife) * Math.PI) * 22;
           ctx.fillStyle = '#FF9C33';
           ctx.shadowColor = '#D85A17';
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = 10;
           ctx.beginPath();
-          ctx.arc(p.x, p.y - arc, 5.2, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y - arc, 6.0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#FFF2C2';
+          ctx.fillStyle = '#FFF6D0';
           ctx.beginPath();
-          ctx.arc(p.x, p.y - arc, 2.4, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y - arc, 2.8, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.strokeStyle = p.kind === 'blaster' ? '#E3B25C' : '#F8DF9C';
-          ctx.lineWidth = p.kind === 'blaster' ? 3.5 : 2.4;
+          ctx.strokeStyle = p.kind === 'blaster' ? '#E8B860' : '#FFE8A8';
+          ctx.lineWidth = p.kind === 'blaster' ? 3.8 : 2.8;
           ctx.beginPath();
-          ctx.moveTo(p.x - p.vx * 0.024, p.y - p.vy * 0.024);
+          ctx.moveTo(p.x - p.vx * 0.026, p.y - p.vy * 0.026);
           ctx.lineTo(p.x, p.y);
           ctx.stroke();
         }
       } else {
-        ctx.fillStyle = '#EE4C2B';
+        ctx.fillStyle = '#F24D2A';
         ctx.shadowColor = '#FF7B33';
-        ctx.shadowBlur = 6;
+        ctx.shadowBlur = 7;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.kind === 'enemy_mortar' ? 5.2 : 3.6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.kind === 'enemy_mortar' ? 5.8 : 4.0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // 6. Pooled VFX Particles (Nano Banana 3 4x4 Flipbook + Copper Heat Sparks!)
+    // 6. Pooled VFX Flipbook + Shockwaves + Muzzle Flashes + Wind Sand Streaks
     const fb = this.vfxFlipbookImg;
     for (let i = 0; i < snap.particles.length; i++) {
       const pt = snap.particles[i];
@@ -836,7 +884,6 @@ export class WebGLConvoyRenderer {
       const sz = pt.size + (pt.endSize - pt.size) * t;
       const alpha = pt.alpha * (1 - t);
       if (alpha <= 0.02) continue;
-
       if (pt.flipbookRow >= 0 && fb && fb.complete) {
         const frame = Math.min(3, Math.floor(t * 4));
         const cell = fb.width / 4;
@@ -844,36 +891,22 @@ export class WebGLConvoyRenderer {
         ctx.globalAlpha = alpha;
         ctx.translate(pt.x, pt.y);
         ctx.rotate(pt.rot);
-        ctx.drawImage(
-          fb,
-          frame * cell,
-          pt.flipbookRow * cell,
-          cell,
-          cell,
-          -sz * 0.5,
-          -sz * 0.5,
-          sz,
-          sz,
-        );
+        ctx.drawImage(fb, frame * cell, pt.flipbookRow * cell, cell, cell, -sz * 0.5, -sz * 0.5, sz, sz);
         ctx.restore();
       } else {
-        ctx.fillStyle =
-          pt.kind === 'heat_trail'
-            ? `rgba(255, 148, 52, ${alpha})`
-            : `rgba(255, 214, 118, ${alpha})`;
+        ctx.fillStyle = pt.kind === 'heat_trail' ? `rgba(255, 148, 52, ${alpha})` : `rgba(255, 220, 126, ${alpha})`;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, sz * 0.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // 6b. Expanding Hammered-Bronze Shockwave Rings & Radial Muzzle Flashes!
     for (const sw of snap.shockwaves) {
       const t = Math.min(1, sw.age / sw.life);
       ctx.save();
-      ctx.globalAlpha = (1 - t) * 0.85;
+      ctx.globalAlpha = (1 - t) * 0.88;
       ctx.strokeStyle = sw.color;
-      ctx.lineWidth = Math.max(1.2, (1 - t) * 5.2);
+      ctx.lineWidth = Math.max(1.4, (1 - t) * 5.6);
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -882,7 +915,7 @@ export class WebGLConvoyRenderer {
 
     for (const mf of snap.muzzleFlashes) {
       const t = Math.min(1, mf.age / mf.life);
-      const r = mf.size * (1 - t * 0.5);
+      const r = mf.size * (1 - t * 0.45);
       const grad = ctx.createRadialGradient(mf.x, mf.y, 1, mf.x, mf.y, r);
       grad.addColorStop(0, '#FFFBEB');
       grad.addColorStop(0.45, mf.color);
@@ -896,14 +929,13 @@ export class WebGLConvoyRenderer {
       ctx.restore();
     }
 
-    // 6c. Sweeping Atmospheric Desert Wind Sand Streaks (dynamic wind-driven parallax)
     ctx.save();
-    ctx.strokeStyle = isDark ? 'rgba(182, 198, 228, 0.14)' : 'rgba(255, 238, 196, 0.34)';
-    ctx.lineWidth = 1.4;
-    const windDx = Math.cos(snap.windAngle) * 52;
+    ctx.strokeStyle = isDark ? 'rgba(182, 198, 228, 0.16)' : 'rgba(255, 240, 200, 0.36)';
+    ctx.lineWidth = 1.5;
+    const windDx = Math.cos(snap.windAngle) * 54;
     const windDy = 26 + Math.sin(snap.windAngle) * 14;
     for (let s = 0; s < 10; s++) {
-      const sx = ((s * 97 + snap.timeElapsed * (125 + s * 11)) % (WORLD_W + 90)) - 45;
+      const sx = ((s * 97 + snap.timeElapsed * (128 + s * 11)) % (WORLD_W + 90)) - 45;
       const sy = ((s * 131 + snap.duneScroll * 0.72) % (WORLD_H + 60)) - 30;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -912,44 +944,48 @@ export class WebGLConvoyRenderer {
     }
     ctx.restore();
 
-    // 7. Dust Screen Atmospheric Overlay
+    // Tactical Slow-Mo Aim Vignette
+    if (snap.tacticalSlowMo) {
+      ctx.strokeStyle = 'rgba(240, 186, 72, 0.55)';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, WORLD_W - 10, WORLD_H - 10);
+    }
+
     if (snap.activeBuffs.dustScreenTimer > 0) {
       const dAlpha = Math.min(0.28, snap.activeBuffs.dustScreenTimer * 0.09);
-      ctx.fillStyle = isDark
-        ? `rgba(145, 122, 82, ${dAlpha})`
-        : `rgba(232, 188, 110, ${dAlpha})`;
+      ctx.fillStyle = isDark ? `rgba(145, 122, 82, ${dAlpha})` : `rgba(232, 188, 110, ${dAlpha})`;
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    // 8. Enemy Engraved Bronze HP Bars (higher contrast + larger crisp boss title)
+    // 7. Enemy HP Bars
     for (const e of snap.enemies) {
-      const bw = e.isBoss ? 148 : 48;
+      const bw = e.isBoss ? 156 : 52;
       const bh = e.isBoss ? 10 : 6;
       const bx = e.x - bw * 0.5;
-      const by = e.y - e.radius - (e.isBoss ? 22 : 12);
+      const by = e.y - e.radius - (e.isBoss ? 24 : 13);
       const ratio = Math.max(0, e.hp / e.maxHp);
 
-      ctx.fillStyle = 'rgba(22, 12, 6, 0.88)';
+      ctx.fillStyle = 'rgba(22, 12, 6, 0.9)';
       ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
-      ctx.fillStyle = e.isBoss ? '#E24524' : '#CF5928';
+      ctx.fillStyle = e.isBoss ? '#E84222' : '#D45926';
       ctx.fillRect(bx, by, bw * ratio, bh);
-      ctx.strokeStyle = '#DFAA4E';
+      ctx.strokeStyle = '#E5B254';
       ctx.lineWidth = 1.2;
       ctx.strokeRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
 
       if (e.isBoss) {
         ctx.fillStyle = '#FFF5D8';
-        ctx.font = '800 11.5px Georgia, serif';
+        ctx.font = '800 12px Georgia, serif';
         ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(24, 12, 4, 0.92)';
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = 'rgba(24, 12, 4, 0.94)';
+        ctx.lineWidth = 3.4;
         const bossTitle = `${e.name.toUpperCase()} · P${e.bossPhase}`;
         ctx.strokeText(bossTitle, e.x, by - 6);
         ctx.fillText(bossTitle, e.x, by - 6);
       }
     }
 
-    // 9. Floating Tactical Impact Callouts (with snappy ease-out pop-bounce tween!)
+    // 8. Floating Combat Popups (ease-out bounce)
     for (const c of snap.callouts) {
       const t = Math.min(1, c.age / c.life);
       const pop = t < 0.16 ? 0.65 + (t / 0.16) * 0.55 : 1.2 - Math.min(0.2, (t - 0.16) * 0.4);
@@ -958,7 +994,7 @@ export class WebGLConvoyRenderer {
       ctx.globalAlpha = alpha;
       ctx.translate(c.x, c.y);
       ctx.scale(pop * c.scale, pop * c.scale);
-      ctx.font = '800 14px sans-serif';
+      ctx.font = '800 14.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = 'rgba(24, 12, 4, 0.95)';
       ctx.lineWidth = 3.6;

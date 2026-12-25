@@ -198,6 +198,7 @@ export interface ConvoyCarriageInstance {
   defId: string;
   hp: number;
   maxHp: number;
+  upgradeLevel: number; // 1 = Mk I, 2 = Mk II (+30%), 3 = Mk III (+65%)
   turretId: string | null;
   augmentIds: string[];
   overdriveTimer: number;
@@ -352,6 +353,13 @@ export interface UserSettings {
   hapticsEnabled: boolean;
 }
 
+export interface DrydockWorkshopLevels {
+  hullPlating: number;    // 0..5 (+8% max hull per lvl)
+  boilerTuning: number;   // 0..5 (+8% steam regen per lvl)
+  bazaarCharter: number;  // 0..5 (+4% Bazaar discount + 20 starting brass per lvl)
+  salvageCranes: number;  // 0..5 (+8% salvage brass yield per lvl)
+}
+
 export interface SaveData {
   schemaVersion: number;
   updatedAt: number;
@@ -359,9 +367,11 @@ export interface SaveData {
   settings: UserSettings;
   removeAdsOwned: boolean;
   guildBrass: number;
+  guildXp: number;
   unlockedLocomotives: string[];
   maxCouplingTier: number; // 0..2 (+0, +1, +2 extra carriages up to 7)
   unlockedBlueprintPacks: number; // 0..3
+  workshop: DrydockWorkshopLevels;
   discoveredItemIds: string[];
   claimedAchievements: string[];
   dailyRewardDay: number; // 0..6 (next day index to claim)

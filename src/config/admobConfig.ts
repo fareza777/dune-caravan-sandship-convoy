@@ -13,8 +13,8 @@ export const ADMOB_CONFIG = {
 
   /** Google Play package identifier */
   PACKAGE_ID: 'com.f7developer.dunecaravan',
-  APP_VERSION: '1.0.0',
-  APP_VERSION_CODE: 1,
+  APP_VERSION: '2.0.0',
+  APP_VERSION_CODE: 2,
 
   /** Policy-safe natural-break interstitial pacing */
   INTERSTITIAL_COOLDOWN_MS: 180_000, // Minimum 3 minutes between interstitials

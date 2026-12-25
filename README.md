@@ -7,19 +7,22 @@ Built to **F7 Developer Global Standards** & **Prinsip Salaf** — ready for **G
 
 ## Highlights
 
-- **Visual Direction #1 (Blender 4.5 PBR Bake + Nano Banana 3 Art):**
+- **Visual Direction #1 (Blender 4.5 PBR Bake + Nano Banana 3 Art — v2.0 Overhaul):**
   - 23 bespoke 3D desert-engineering landship locomotives, modular carriages, independent rotating roof turrets, enemy mechanical raiders, quad-tracked Mega-Crawler Bosses, and stratified sandstone desert mesas modeled and baked in **Blender 4.5 Cycles** into 4 pixel-aligned 2048×2048 PBR texture atlases (**Albedo, Normal Map, Ambient Occlusion, and Roughness/Metallic/Emissive Mask**).
-  - Real-time **WebGL2 PBR 2.5D Renderer** with dynamic sunlit copper specular glints, wind-rippled scrolling dunes, desert mirage heat-haze distortion shader, starlit Dark Mode oil-lantern lighting, churning sand wakes, 4×4 VFX flipbook explosions/steam/sand/water bursts, and crisp **40ms ram impact hitstop**.
-  - **Zero Generic GUI:** Bespoke physical desert-navigator instruments—Twin Brass-and-Glass Sight-Tubes (Water & Steam), Hammered Bronze & Stitched Leather Command Tablets, Unfurled Sunlit Cartographic Parchment Compass Map, and 32 metallic desert-engineering emblems.
-- **Deep Vertical Convoy Roguelite (220 Unique Items + 5 Lead Locomotives):**
+  - High-speed **WebGL2 PBR 2.5D Renderer** with organic FBM sculpted Saharan dunes (hardware `dFdx`/`dFdy` slope normals for locked 60 FPS), distinct biome flank framing (Citadel Oasis turquoise aqueducts, Red Canyon/Obsidian Ridge ledges), dynamic copper specular glints, desert mirage heat-haze distortion, starlit Dark Mode warm oil-lantern spill, persistent scorched blast craters, curved articulated coupling hoses, churning sand wakes, 4×4 VFX flipbook bursts, and **40ms ram impact hitstop**.
+  - **Zero Generic GUI:** Bespoke physical desert-navigator instruments—persistent 5-tab Engraved Brass Navigation Rail, 16 custom hammered-brass & teal UI icons, Twin Brass-and-Glass Sight-Tubes, Hammered Bronze Command Tablets, Unfurled Sunlit Cartographic Parchment Compass Map, and 32 metallic desert-engineering emblems.
+- **Deep Vertical Convoy Roguelite (v2.0 Tactical Combat & Economy — 220 Unique Items + 5 Lead Locomotives):**
+  - **3-Lane Articulated Convoy Steering:** Swerve across 3 desert dune lanes (`L`/`R` rudders, swipe Lead Engine, or `←`/`→` keys) with snake-following linked carriages to dodge telegraphed mortar rings (`DODGED!`) or line up devastating counter-ram impacts.
+  - **5 Signature Locomotive Throttle Ultimates + `0.25×` Tactical Slow-Mo Aim + `1×`/`1.5×` Battle Speed:** Charge your locomotive's brass throttle lever (`Juggernaut Ram`, `Sirocco Gale`, `Zenith Mirror`, `Salvage Rain`, `Citadel Bombard`) and automatically enter `0.25×` tactical slow-mo when aiming command tablets or dragging carriages mid-battle.
+  - **Healthy Roguelite Progression & Economy:** Post-Combat 3-Choice Blueprint Salvage Drafts (Boss Relic Vaults after every Mega-Crawler), Oasis Bazaar Carriage Forge (`Mk I → Mk II → Mk III` scaling), Command Deck Trimming, Synergy Match Badges, Guild Rank XP progression, and 4 Permanent Drydock Workshop upgrade tracks (*Riveted Hull Plating, Copper Boiler Tuning, Guild Bazaar Charter, Magnetic Salvage Cranes*).
   - **38** Convoy Carriages · **44** Roof Turrets & Rams · **68** Tactical Order Tablets · **36** Engine & Coupling Augments · **34** Expedition Relics (**220 total cataloged items**).
   - **Positional Hose Link Synergies:** Place a *High-Pressure Booster Car* ahead of two *Artillery Wagons* to double their salvo fire rate; couple an *Alabaster Water Condenser* adjacent to a *Thermal Louver Heat Vent* to ignite an infinite **Cooling-Steam Loop**.
   - **7 Synergy Tags:** `Steam-Chain`, `Wind-Sail`, `Sand-Armor`, `Artillery`, `Condenser`, `Ram-Momentum`, `Salvage-Scrap`.
   - **4 Desert Biomes:** *Alkali Salt Flats → Red Sandstone Canyon → Obsidian Basalt Ridge → Citadel Oasis* with Mega-Crawler Bosses, transparent deterministic Oasis Bazaars, Scrap Salvage Yards, and Sandstorm Hazards.
-  - **Meta-Progression & Modes:** Caravan Guild Drydock (5 Lead Locomotives, up to 7 linked carriages), Difficulty Tiers 1–15, Daily Desert Seed Run, Endless Dune Crossing, 18 Achievements, 7-Day Deterministic Daily Rewards, Offline Guild Brass Earnings, and Cartographer's Compendium.
+  - **Meta-Progression & Modes:** Caravan Guild Drydock (5 Lead Locomotives, up to 7 linked carriages), Difficulty Tiers 1–15 with live modifier summaries, Daily Desert Seed Run, Endless Dune Crossing, 18 Achievements, 7-Day Deterministic Daily Rewards, Offline Guild Brass Earnings, and Cartographer's Compendium.
 - **Strict Prinsip Salaf Compliance:**
   - 100% vehicles, desert engineering machinery, geometric architecture, and natural sand/wind elements. Zero humans, zero animals/creatures, zero faces/eyes, zero magic, zero gambling/gacha.
-  - **Zero Music / Zero Musical Instruments:** 15 synthesized non-musical tactile mechanical foley and desert wind ambient `.ogg` audio layers + silent F7 Developer brand splash video.
+  - **Zero Music / Zero Musical Instruments:** 20 synthesized non-musical tactile mechanical foley & desert wind ambient `.ogg` layers + 3-scene **English Neural Voice-Over Cinematic Intro** (spoken voice only, zero instruments) + silent F7 Developer brand splash video.
 - **F7 Developer Standards & Google Play Readiness:**
   - Dual sequential splash screens (Game Art Splash → F7 Developer silent brand video).
   - Default **English**, default **Light Mode** with **Dark Mode** Theme Settings, `text-align: justify` narrative typography, full Android edge-to-edge safe-area insets, and crash-safe checksummed dual-slot auto-save.

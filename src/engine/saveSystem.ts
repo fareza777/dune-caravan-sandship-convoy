@@ -14,9 +14,10 @@ import type {
 import { generateBiomeMap } from './mapGenerator';
 import { getDailyDesertSeed, getTodayDateKey } from './rng';
 
-export const SAVE_SCHEMA_VERSION = 1;
-const PRIMARY_KEY = 'dune_caravan_save_v1_primary';
-const BACKUP_KEY = 'dune_caravan_save_v1_backup';
+export const SAVE_SCHEMA_VERSION = 2;
+const PRIMARY_KEY = 'dune_caravan_save_v2_primary';
+const BACKUP_KEY = 'dune_caravan_save_v2_backup';
+const LEGACY_V1_KEY = 'dune_caravan_save_v1_primary';
 
 interface SaveEnvelope {
   schemaVersion: number;
@@ -66,10 +67,17 @@ export function createDefaultSave(now: number = Date.now()): SaveData {
       hapticsEnabled: true,
     },
     removeAdsOwned: false,
-    guildBrass: 180,
+    guildBrass: 220,
+    guildXp: 0,
     unlockedLocomotives: ['loco_rammer'],
     maxCouplingTier: 0, // +0 -> base 5, tier 1 -> 6, tier 2 -> 7
     unlockedBlueprintPacks: 0,
+    workshop: {
+      hullPlating: 0,
+      boilerTuning: 0,
+      bazaarCharter: 0,
+      salvageCranes: 0,
+    },
     discoveredItemIds: [
       'car_01',
       'car_06',
@@ -124,6 +132,20 @@ export function migrateSave(raw: Partial<SaveData>): SaveData {
       ...base.stats,
       ...(raw.stats ?? {}),
     },
+    guildXp: typeof raw.guildXp === 'number' ? raw.guildXp : 0,
+    workshop: {
+      ...base.workshop,
+      ...(raw.workshop ?? {}),
+    },
+    activeRun: raw.activeRun
+      ? {
+          ...raw.activeRun,
+          carriages: (raw.activeRun.carriages ?? []).map((c) => ({
+            ...c,
+            upgradeLevel: c.upgradeLevel ?? 1,
+          })),
+        }
+      : null,
     unlockedLocomotives:
       Array.isArray(raw.unlockedLocomotives) && raw.unlockedLocomotives.length > 0
         ? raw.unlockedLocomotives
@@ -143,6 +165,8 @@ export function loadSaveData(): SaveData {
     if (primary) return primary;
     const backup = parseEnvelope(localStorage.getItem(BACKUP_KEY));
     if (backup) return backup;
+    const legacy = parseEnvelope(localStorage.getItem(LEGACY_V1_KEY));
+    if (legacy) return legacy;
   } catch {
     // Fallback cleanly if storage unavailable
   }
@@ -268,6 +292,49 @@ export function getMaxCarriagesForRun(save: SaveData, locomotiveId: string): num
   return Math.min(7, loco.maxCarriagesBase + save.maxCouplingTier);
 }
 
+export function getGuildRankInfo(xp: number): {
+  level: number;
+  title: string;
+  currentXp: number;
+  nextXp: number;
+  pct: number;
+} {
+  const titles = [
+    'Apprentice Surveyor',
+    'Brass Riveter',
+    'Boiler Journeyman',
+    'Condenser Engineer',
+    'Caravan Captain',
+    'Dune Tactician',
+    'Foundry Master',
+    'Oasis Sovereign',
+  ];
+  let level = 1;
+  let rem = Math.max(0, Math.floor(xp));
+  let req = 250;
+  while (rem >= req && level < 30) {
+    rem -= req;
+    level += 1;
+    req = Math.round(250 + (level - 1) * 140);
+  }
+  const title = titles[Math.min(titles.length - 1, Math.floor((level - 1) / 2))];
+  return {
+    level,
+    title,
+    currentXp: rem,
+    nextXp: req,
+    pct: Math.min(100, Math.round((rem / req) * 100)),
+  };
+}
+
+export function getDifficultyModifierSummary(tier: number): string {
+  if (tier <= 1) return 'Standard Crossing · Balanced Skiffs & Drillers';
+  if (tier <= 3) return `+${(tier - 1) * 16}% Enemy Hull · Faster Flank Cadence`;
+  if (tier <= 6) return `+${(tier - 1) * 16}% Enemy Hull · Heavy Armor & Tighter Coal`;
+  if (tier <= 10) return `+${(tier - 1) * 16}% Enemy Hull · Aggressive Elite Escorts`;
+  return `Masterwork Tier ${tier} · Relentless Multi-Flank Dreadnoughts`;
+}
+
 let uidCounter = 1;
 export function createCarriageInstance(defId: string): ConvoyCarriageInstance {
   const def = CARRIAGE_BY_ID[defId];
@@ -276,6 +343,7 @@ export function createCarriageInstance(defId: string): ConvoyCarriageInstance {
     defId,
     hp: def?.maxHp ?? 120,
     maxHp: def?.maxHp ?? 120,
+    upgradeLevel: 1,
     turretId: def?.defaultTurretId ?? null,
     augmentIds: [],
     overdriveTimer: 0,
@@ -287,7 +355,8 @@ export function createCarriageInstance(defId: string): ConvoyCarriageInstance {
 }
 
 /**
- * Starts a brand-new desert expedition run (Standard, Daily Seed, or Endless).
+ * Starts a brand-new desert expedition run (Standard, Daily Seed, or Endless),
+ * applying permanent Caravan Guild Drydock Workshop upgrades cleanly.
  */
 export function startNewExpedition(
   save: SaveData,
@@ -301,9 +370,15 @@ export function startNewExpedition(
       ? getDailyDesertSeed()
       : Math.floor(Math.random() * 0x7fffffff) ^ Date.now();
 
+  const hullScale = 1 + (save.workshop?.hullPlating ?? 0) * 0.08;
   const carriages = loco.startingCarriages.map((cid) => createCarriageInstance(cid));
-  const totalHull =
-    loco.baseHp + carriages.reduce((acc, c) => acc + c.maxHp, 0);
+  const totalHull = Math.round(
+    (loco.baseHp + carriages.reduce((acc, c) => acc + c.maxHp, 0)) * hullScale,
+  );
+  const startBrass =
+    90 +
+    save.unlockedBlueprintPacks * 25 +
+    (save.workshop?.bazaarCharter ?? 0) * 20;
 
   const run: ActiveRunState = {
     seed: seed >>> 0,
@@ -318,7 +393,7 @@ export function startNewExpedition(
     maxWater: loco.waterCapacity,
     coal: 100,
     maxCoal: 100,
-    tradeBrass: 95 + save.unlockedBlueprintPacks * 25,
+    tradeBrass: startBrass,
     carriages,
     deckOrderIds: [...loco.startingOrders],
     relicIds: [],

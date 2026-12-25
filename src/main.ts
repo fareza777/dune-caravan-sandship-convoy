@@ -7,11 +7,18 @@ import {
   LEAD_LOCOMOTIVES,
   ORDER_BY_ID,
 } from './data/catalog';
-import type { AnyCatalogItem, GameMode, MapNode, SaveData } from './data/types';
+import type {
+  AnyCatalogItem,
+  DrydockWorkshopLevels,
+  GameMode,
+  MapNode,
+  SaveData,
+} from './data/types';
 import { CombatEngine } from './engine/combatEngine';
 import {
   generateBazaarStock,
   generateBiomeMap,
+  generatePostCombatDraft,
   generateSalvageChoices,
   generateSandstormEvent,
   type BazaarStock,
@@ -118,11 +125,14 @@ class DuneCaravanApp {
   private lastFrameTs = 0;
   private combatPaused = false;
   private selectedHandIdx: number | null = null;
+  private victoryDraft: { item: AnyCatalogItem; synergyHint: string | null }[] | null = null;
   private lastCombatHudTick = 0;
   private lastHudKey = '';
+  private lastTacticalKey = '';
   private lastHandKey = '';
   private draggingCarIndex: number | null = null;
   private draggingHoverIndex: number | null = null;
+  private draggingLocoStartX: number | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -323,6 +333,20 @@ class DuneCaravanApp {
       const action = btn.dataset.action!;
       foleyAudio.unlock();
       void this.handleAction(action, btn);
+    });
+
+    window.addEventListener('keydown', (ev) => {
+      if (this.screen !== 'combat' || !this.combat || this.combatPaused || this.combat.status !== 'active') {
+        return;
+      }
+      if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') {
+        if (this.combat.steerLane(-1)) this.updateCombatOverlayDom();
+      } else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') {
+        if (this.combat.steerLane(1)) this.updateCombatOverlayDom();
+      } else if ((ev.key === ' ' || ev.key === 'u' || ev.key === 'U') && this.combat.ultimateCharge >= 100) {
+        ev.preventDefault();
+        if (this.combat.triggerLocomotiveUltimate()) this.updateCombatOverlayDom();
+      }
     });
   }
 
@@ -556,6 +580,21 @@ class DuneCaravanApp {
         return;
       }
 
+      case 'upgrade-workshop': {
+        const key = el.dataset.key as keyof DrydockWorkshopLevels | undefined;
+        const cost = Number(el.dataset.cost || 0);
+        if (!key || !this.save.workshop || !(key in this.save.workshop)) return;
+        if (this.save.workshop[key] >= 5 || this.save.guildBrass < cost) return;
+        this.save.guildBrass -= cost;
+        this.save.workshop[key] += 1;
+        foleyAudio.play('repair_rivet', 0.95);
+        nativeBridge.haptic('medium', haptics);
+        this.persist();
+        this.render();
+        this.showToast(`Workshop Upgraded to Rank ${this.save.workshop[key]}!`);
+        return;
+      }
+
       case 'buy-remove-ads': {
         const res = await nativeBridge.purchaseRemoveAds();
         if (res.owned) {
@@ -677,7 +716,8 @@ class DuneCaravanApp {
         this.mapSwapIndex = null;
 
         if (node.type === 'bazaar') {
-          this.bazaarStock = generateBazaarStock(run, node.seedOffset, false);
+          const workshopDiscount = (this.save.workshop?.bazaarCharter ?? 0) * 0.04;
+          this.bazaarStock = generateBazaarStock(run, node.seedOffset, false, workshopDiscount);
           this.applyOasisBonusRelics(run);
           foleyAudio.play('parchment_map', 0.85);
           this.navigate('bazaar');
@@ -734,6 +774,51 @@ class DuneCaravanApp {
         return;
       }
 
+      case 'bazaar-forge-car': {
+        const run = this.save.activeRun;
+        if (!run || !this.bazaarStock) return;
+        const idx = Number(el.dataset.idx);
+        const car = run.carriages[idx];
+        if (!car) return;
+        const mk = car.upgradeLevel ?? 1;
+        const cost = this.bazaarStock.forgeUpgradeCost * mk;
+        if (mk >= 3 || run.tradeBrass < cost) return;
+        run.tradeBrass -= cost;
+        car.upgradeLevel = mk + 1;
+        const hpBoost = Math.round(car.maxHp * 0.22);
+        car.maxHp += hpBoost;
+        car.hp += hpBoost;
+        run.hullMaxHp += hpBoost;
+        run.hullHp = Math.min(run.hullMaxHp, run.hullHp + hpBoost);
+        foleyAudio.play('repair_rivet', 0.95);
+        nativeBridge.haptic('medium', haptics);
+        this.persist();
+        this.render();
+        const def = CARRIAGE_BY_ID[car.defId];
+        this.showToast(`Forged ${def?.name ?? 'Carriage'} to Mk ${car.upgradeLevel}!`);
+        return;
+      }
+
+      case 'bazaar-purge-order': {
+        const run = this.save.activeRun;
+        if (!run || !this.bazaarStock) return;
+        if (
+          this.bazaarStock.purgedThisVisit ||
+          run.deckOrderIds.length <= 5 ||
+          run.tradeBrass < this.bazaarStock.deckPurgeCost
+        ) {
+          return;
+        }
+        run.tradeBrass -= this.bazaarStock.deckPurgeCost;
+        const removedId = run.deckOrderIds.shift();
+        this.bazaarStock.purgedThisVisit = true;
+        foleyAudio.play('valve_hiss', 0.85);
+        this.persist();
+        this.render();
+        this.showToast(`Trimmed "${removedId ? (ORDER_BY_ID[removedId]?.name ?? 'Tablet') : 'Tablet'}" from Deck!`);
+        return;
+      }
+
       case 'bazaar-extra-ad': {
         const run = this.save.activeRun;
         if (!run || !this.activeNode) return;
@@ -743,7 +828,8 @@ class DuneCaravanApp {
           return;
         }
         run.extraBazaarUsedNodeId = this.activeNode.id;
-        this.bazaarStock = generateBazaarStock(run, this.activeNode.seedOffset, true);
+        const workshopDiscount = (this.save.workshop?.bazaarCharter ?? 0) * 0.04;
+        this.bazaarStock = generateBazaarStock(run, this.activeNode.seedOffset, true, workshopDiscount);
         foleyAudio.play('parchment_map', 0.9);
         this.persist();
         this.render();
@@ -802,6 +888,30 @@ class DuneCaravanApp {
         this.attachCombatCanvas();
         return;
 
+      case 'steer-lane': {
+        if (!this.combat || this.combatPaused || this.combat.status !== 'active') return;
+        const dir = Number(el.dataset.dir) < 0 ? -1 : 1;
+        if (this.combat.steerLane(dir)) {
+          this.updateCombatOverlayDom();
+        }
+        return;
+      }
+
+      case 'trigger-ultimate': {
+        if (!this.combat || this.combatPaused || this.combat.status !== 'active') return;
+        if (this.combat.triggerLocomotiveUltimate()) {
+          this.updateCombatOverlayDom();
+        }
+        return;
+      }
+
+      case 'combat-speed': {
+        if (!this.combat) return;
+        this.combat.toggleSpeed();
+        this.updateCombatOverlayDom();
+        return;
+      }
+
       case 'tap-order': {
         if (!this.combat || this.combatPaused) return;
         const idx = Number(el.dataset.idx);
@@ -813,9 +923,11 @@ class DuneCaravanApp {
         if (def.targetType === 'convoy' || this.selectedHandIdx === idx) {
           if (this.combat.playOrder(idx, 0)) {
             this.selectedHandIdx = null;
+            this.combat.tacticalSlowMo = false;
           }
         } else {
           this.selectedHandIdx = idx;
+          this.combat.tacticalSlowMo = true;
         }
         this.updateCombatOverlayDom();
         return;
@@ -825,6 +937,7 @@ class DuneCaravanApp {
         if (this.combat && this.selectedHandIdx !== null) {
           this.combat.playOrder(this.selectedHandIdx, 0);
           this.selectedHandIdx = null;
+          this.combat.tacticalSlowMo = false;
           this.updateCombatOverlayDom();
         }
         return;
@@ -844,15 +957,42 @@ class DuneCaravanApp {
         return;
       }
 
-      case 'finish-combat-victory': {
+      case 'pick-victory-draft': {
         const run = this.save.activeRun;
         if (!run || !this.combat) return;
+        const idx = Number(el.dataset.idx);
+        const pick = this.victoryDraft?.[idx];
+        if (!pick) return;
+        this.grantItemToRun(run, pick.item);
         this.save.stats.enemiesDestroyed += this.combat.enemiesKilled;
+        this.save.guildXp += this.combat.isBossFight ? 120 : 40;
         if (this.combat.bossDefeated) {
           run.bossesDefeated += 1;
           this.save.stats.bossesDefeated += 1;
         }
+        foleyAudio.play('victory_purge', 0.85);
+        nativeBridge.haptic('medium', haptics);
+        this.victoryDraft = null;
         this.combat = null;
+        this.showToast(`Coupled ${pick.item.name}!`);
+        this.completeActiveNode();
+        return;
+      }
+
+      case 'finish-combat-victory': {
+        const run = this.save.activeRun;
+        if (!run || !this.combat) return;
+        run.tradeBrass += 45;
+        this.save.stats.enemiesDestroyed += this.combat.enemiesKilled;
+        this.save.guildXp += this.combat.isBossFight ? 120 : 40;
+        if (this.combat.bossDefeated) {
+          run.bossesDefeated += 1;
+          this.save.stats.bossesDefeated += 1;
+        }
+        foleyAudio.play('repair_rivet', 0.85);
+        this.victoryDraft = null;
+        this.combat = null;
+        this.showToast('+45 Salvage Trade Brass!');
         this.completeActiveNode();
         return;
       }
@@ -861,7 +1001,9 @@ class DuneCaravanApp {
         const run = this.save.activeRun;
         if (run) {
           const guildPayout = Math.round(55 + run.nodesCleared * 22 + run.tradeBrass * 0.25);
+          const xpGain = Math.round(35 + run.nodesCleared * 18);
           this.save.guildBrass += guildPayout;
+          this.save.guildXp += xpGain;
           this.save.stats.totalBrassEarned += guildPayout;
           if (run.mode === 'endless') {
             this.save.stats.endlessBestNodes = Math.max(
@@ -877,6 +1019,7 @@ class DuneCaravanApp {
           }
           this.save.activeRun = null;
         }
+        this.victoryDraft = null;
         this.combat = null;
         this.persist();
         const shown = await nativeBridge.maybeShowInterstitial(
@@ -895,8 +1038,9 @@ class DuneCaravanApp {
       case 'claim-run-victory': {
         const run = this.save.activeRun;
         if (run) {
-          const guildReward = Math.round(240 + run.score * 0.08 + run.difficultyTier * 45);
+          const guildReward = Math.round(260 + run.score * 0.08 + run.difficultyTier * 48);
           this.save.guildBrass += guildReward;
+          this.save.guildXp += 450;
           this.save.stats.totalBrassEarned += guildReward;
           this.save.stats.runsWon += 1;
           this.save.stats.highestDifficultyCleared = Math.max(
@@ -1016,22 +1160,28 @@ class DuneCaravanApp {
     if (!run) return;
     this.combatPaused = false;
     this.selectedHandIdx = null;
-    this.combat = new CombatEngine(run, node, {
-      onSfx: (id, vol, pan) => foleyAudio.play(id, vol, pan),
-      onHaptic: (st) => nativeBridge.haptic(st, this.save.settings.hapticsEnabled),
-      onCoolingLoopTriggered: () => {
-        this.save.stats.coolingLoopsBuilt += 1;
+    this.victoryDraft = null;
+    this.combat = new CombatEngine(
+      run,
+      node,
+      {
+        onSfx: (id, vol, pan) => foleyAudio.play(id, vol, pan),
+        onHaptic: (st) => nativeBridge.haptic(st, this.save.settings.hapticsEnabled),
+        onCoolingLoopTriggered: () => {
+          this.save.stats.coolingLoopsBuilt += 1;
+        },
+        onOrderPlayed: () => {
+          this.save.stats.ordersPlayed += 1;
+        },
+        onRamKill: () => {
+          this.save.stats.ramKills += 1;
+        },
+        onCarriageReordered: () => {
+          this.save.stats.carriagesReordered += 1;
+        },
       },
-      onOrderPlayed: () => {
-        this.save.stats.ordersPlayed += 1;
-      },
-      onRamKill: () => {
-        this.save.stats.ramKills += 1;
-      },
-      onCarriageReordered: () => {
-        this.save.stats.carriagesReordered += 1;
-      },
-    });
+      this.save.workshop,
+    );
     this.navigate('combat');
   }
 
@@ -1053,7 +1203,7 @@ class DuneCaravanApp {
       let hitCarIdx: number | null = null;
       for (let i = 0; i < snap.carriageCoords.length; i++) {
         const c = snap.carriageCoords[i];
-        if (Math.abs(pt.x - c.x) < 38 && Math.abs(pt.y - c.y) < 28) {
+        if (Math.abs(pt.x - c.x) < 42 && Math.abs(pt.y - c.y) < 30) {
           hitCarIdx = i;
           break;
         }
@@ -1065,9 +1215,17 @@ class DuneCaravanApp {
         if (def) {
           this.combat.playOrder(this.selectedHandIdx, hitCarIdx ?? 0, pt.x, pt.y);
           this.selectedHandIdx = null;
+          this.combat.tacticalSlowMo = false;
           this.updateCombatOverlayDom();
           return;
         }
+      }
+
+      // Drag Lead Locomotive horizontally to swerve across the 3 desert dune lanes!
+      if (Math.abs(pt.x - snap.locoX) < 48 && Math.abs(pt.y - snap.locoY) < 44) {
+        this.draggingLocoStartX = pt.x;
+        fxCanvas.setPointerCapture(ev.pointerId);
+        return;
       }
 
       if (hitCarIdx !== null) {
@@ -1075,6 +1233,7 @@ class DuneCaravanApp {
         this.draggingHoverIndex = hitCarIdx;
         this.renderer.dragFromIndex = hitCarIdx;
         this.renderer.dragHoverIndex = hitCarIdx;
+        this.combat.tacticalSlowMo = true;
         fxCanvas.setPointerCapture(ev.pointerId);
       } else {
         this.combat.setFocusTarget(pt.x, pt.y);
@@ -1082,8 +1241,19 @@ class DuneCaravanApp {
     };
 
     fxCanvas.onpointermove = (ev) => {
-      if (this.draggingCarIndex === null || !this.combat || !this.renderer) return;
+      if (!this.combat || !this.renderer) return;
       const pt = this.renderer.screenToWorld(ev.clientX, ev.clientY);
+
+      if (this.draggingLocoStartX !== null) {
+        const nextLane: -1 | 0 | 1 = pt.x < 178 ? -1 : pt.x > 272 ? 1 : 0;
+        if (nextLane !== this.combat.laneIndex) {
+          this.combat.setLane(nextLane);
+          this.updateCombatOverlayDom();
+        }
+        return;
+      }
+
+      if (this.draggingCarIndex === null) return;
       const coords = this.combat.carriageCoords;
       let nearest = this.draggingCarIndex;
       let bestDist = Infinity;
@@ -1109,6 +1279,10 @@ class DuneCaravanApp {
       }
       this.draggingCarIndex = null;
       this.draggingHoverIndex = null;
+      this.draggingLocoStartX = null;
+      if (this.combat) {
+        this.combat.tacticalSlowMo = this.selectedHandIdx !== null;
+      }
       if (this.renderer) {
         this.renderer.dragFromIndex = null;
         this.renderer.dragHoverIndex = null;
@@ -1125,6 +1299,7 @@ class DuneCaravanApp {
     this.lastFrameTs = performance.now();
     this.lastCombatHudTick = 0;
     this.lastHudKey = '';
+    this.lastTacticalKey = '';
     this.lastHandKey = '';
 
     const tick = (now: number) => {
@@ -1153,6 +1328,16 @@ class DuneCaravanApp {
       }
 
       if (prevStatus === 'active' && snap.status !== 'active') {
+        this.combat.tacticalSlowMo = false;
+        this.selectedHandIdx = null;
+        if (snap.status === 'victory') {
+          this.victoryDraft = generatePostCombatDraft(
+            this.save.activeRun,
+            this.activeNode?.seedOffset ?? 77,
+            snap.isBossFight,
+            this.activeNode?.type === 'elite',
+          );
+        }
         this.persist();
         this.render();
         this.attachCombatCanvas();
@@ -1185,7 +1370,9 @@ class DuneCaravanApp {
       Math.round(snap.water),
       snap.waveIndex,
       this.save.activeRun.tradeBrass,
+      snap.speedMultiplier,
       snap.bossPhase,
+      snap.tacticalSlowMo ? 1 : 0,
       snap.synergy.coolingLoopCount,
       snap.lowCoalWarning ? 1 : 0,
       Math.ceil(snap.activeBuffs.sandBrakeTimer),
@@ -1193,6 +1380,8 @@ class DuneCaravanApp {
       Math.ceil(snap.activeBuffs.ramSurgeTimer),
       Math.ceil(snap.activeBuffs.overpressureTimer),
     ].join('|');
+
+    const tacticalKey = `${snap.laneIndex}|${Math.floor(snap.ultimateCharge)}|${snap.ultimateCharge >= 100 ? 1 : 0}`;
 
     const affordMask = snap.handOrderIds
       .map((oid) => {
@@ -1202,7 +1391,13 @@ class DuneCaravanApp {
       .join('');
     const handKey = `${snap.handOrderIds.join(',')}|${affordMask}|${this.selectedHandIdx ?? -1}`;
 
-    if (hudKey === this.lastHudKey && handKey === this.lastHandKey) return;
+    if (
+      hudKey === this.lastHudKey &&
+      tacticalKey === this.lastTacticalKey &&
+      handKey === this.lastHandKey
+    ) {
+      return;
+    }
 
     const temp = document.createElement('div');
     temp.innerHTML = renderCombatShell(
@@ -1210,21 +1405,53 @@ class DuneCaravanApp {
       snap,
       this.selectedHandIdx,
       this.combatPaused,
+      this.victoryDraft,
     );
 
     if (hudKey !== this.lastHudKey) {
       this.lastHudKey = hudKey;
       // Update only data sub-nodes so the Pause button NEVER detaches mid-tap!
-      for (const sel of ['.combat-wave-pill', '.combat-brass-pill', '.combat-gauges-grid', '.combat-synergy-bar']) {
+      for (const sel of [
+        '.combat-wave-pill',
+        '.combat-brass-pill',
+        '.combat-speed-btn',
+        '.combat-gauges-grid',
+        '.combat-synergy-bar',
+      ]) {
         const cur = hudTop.querySelector(sel);
         const nxt = temp.querySelector(sel);
         if (cur && nxt) cur.innerHTML = nxt.innerHTML;
       }
     }
+    if (tacticalKey !== this.lastTacticalKey) {
+      this.lastTacticalKey = tacticalKey;
+      // Update L/R rudder & Ultimate lever IN PLACE so buttons NEVER detach during 60 FPS ticks!
+      const leftBtn = handDock.querySelector('.steer-left-btn') as HTMLButtonElement | null;
+      const rightBtn = handDock.querySelector('.steer-right-btn') as HTMLButtonElement | null;
+      const ultBtn = handDock.querySelector('.ultimate-lever-btn') as HTMLButtonElement | null;
+      const ultFill = handDock.querySelector('.ultimate-lever-fill') as HTMLElement | null;
+      const ultLabel = handDock.querySelector('.ultimate-lever-label') as HTMLElement | null;
+      const ultReady = snap.ultimateCharge >= 100;
+      if (leftBtn) leftBtn.disabled = snap.laneIndex <= -1;
+      if (rightBtn) rightBtn.disabled = snap.laneIndex >= 1;
+      if (ultBtn) {
+        ultBtn.disabled = !ultReady;
+        ultBtn.classList.toggle('ready', ultReady);
+      }
+      if (ultFill) ultFill.style.width = `${Math.min(100, Math.round(snap.ultimateCharge))}%`;
+      if (ultLabel) {
+        ultLabel.textContent = ultReady
+          ? `PULL: ${snap.ultimateName}!`
+          : `${snap.ultimateName} ${Math.floor(snap.ultimateCharge)}%`;
+      }
+    }
     if (handKey !== this.lastHandKey) {
       this.lastHandKey = handKey;
-      const freshDock = temp.querySelector('.combat-hand-dock');
-      if (freshDock) handDock.innerHTML = freshDock.innerHTML;
+      for (const sel of ['.combat-armed-slot', '.combat-cards-wrap']) {
+        const cur = handDock.querySelector(sel);
+        const nxt = temp.querySelector(sel);
+        if (cur && nxt) cur.innerHTML = nxt.innerHTML;
+      }
     }
   }
 
@@ -1279,6 +1506,7 @@ class DuneCaravanApp {
                 this.combat.getSnapshot(),
                 this.selectedHandIdx,
                 this.combatPaused,
+                this.victoryDraft,
               )
             : renderHub(this.save, this.ui);
         break;

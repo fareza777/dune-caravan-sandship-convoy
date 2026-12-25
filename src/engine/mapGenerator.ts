@@ -116,24 +116,50 @@ export function generateBiomeMap(seed: number, biomeIndex: number): MapNode[] {
 }
 
 export interface BazaarStock {
-  items: { item: AnyCatalogItem; finalPrice: number; purchased: boolean }[];
+  items: { item: AnyCatalogItem; finalPrice: number; purchased: boolean; synergyHint: string | null }[];
   repairCost: number;
   waterRefillCost: number;
   coalRefillCost: number;
+  forgeUpgradeCost: number;
+  deckPurgeCost: number;
+  purgedThisVisit: boolean;
+}
+
+export function getSynergyHintForItem(run: ActiveRunState, item: AnyCatalogItem): string | null {
+  const hasHeat = run.carriages.some((c) => {
+    const r = CARRIAGES.find((d) => d.id === c.defId)?.role;
+    return r === 'boiler' || r === 'heat_vent' || r === 'booster';
+  });
+  const hasCondenser = run.carriages.some(
+    (c) => CARRIAGES.find((d) => d.id === c.defId)?.role === 'condenser',
+  );
+  if (item.category === 'carriage') {
+    if (item.role === 'condenser' && hasHeat) return 'Ignites Cooling-Steam Loop!';
+    if ((item.role === 'heat_vent' || item.role === 'boiler') && hasCondenser) return 'Ignites Cooling-Steam Loop!';
+    if (item.role === 'booster' && item.boosterReach >= 2) return '2× Downstream Salvo Boost!';
+  }
+  const activeTags = new Set<string>();
+  for (const c of run.carriages) {
+    const d = CARRIAGES.find((x) => x.id === c.defId);
+    d?.tags.forEach((t) => activeTags.add(t));
+  }
+  const match = item.tags.find((t) => activeTags.has(t));
+  return match ? `Synergy Match: ${match}` : null;
 }
 
 /**
  * Deterministic Oasis Bazaar stock (strictly transparent items & prices — zero gacha!).
+ * Includes Carriage Mk Forge & Command Deck Purge for healthy roguelite economy!
  */
 export function generateBazaarStock(
   run: ActiveRunState,
   nodeSeed: number,
   extraBlueprints: boolean = false,
+  workshopDiscount: number = 0,
 ): BazaarStock {
   const rng = new SeededRng((run.seed ^ nodeSeed ^ (extraBlueprints ? 0x7777 : 0x1234)) >>> 0);
 
-  // Calculate Bazaar discount from relics + Merchant Assay Treasury carriage
-  let discount = 0;
+  let discount = workshopDiscount;
   for (const relId of run.relicIds) {
     if (relId === 'rel_08') discount += 0.14;
     if (relId === 'rel_09') discount += 0.24;
@@ -142,14 +168,15 @@ export function generateBazaarStock(
   for (const car of run.carriages) {
     if (car.defId === 'car_35') discount += 0.1;
   }
-  discount = Math.min(0.45, discount);
+  discount = Math.min(0.48, discount);
 
+  const availRelics = RELICS.filter((r) => !run.relicIds.includes(r.id));
   const pickList: AnyCatalogItem[] = [
     rng.pick(CARRIAGES),
     rng.pick(TURRETS),
     rng.pick(ORDERS),
     rng.pick(AUGMENTS),
-    rng.pick(RELICS.filter((r) => !run.relicIds.includes(r.id)) || RELICS),
+    rng.pick(availRelics.length > 0 ? availRelics : RELICS),
   ];
 
   if (extraBlueprints) {
@@ -170,11 +197,47 @@ export function generateBazaarStock(
       item,
       finalPrice: price(item.cost),
       purchased: false,
+      synergyHint: getSynergyHintForItem(run, item),
     })),
     repairCost: price(45),
-    waterRefillCost: price(30),
-    coalRefillCost: price(30),
+    waterRefillCost: price(28),
+    coalRefillCost: price(28),
+    forgeUpgradeCost: price(75),
+    deckPurgeCost: price(45),
+    purgedThisVisit: false,
   };
+}
+
+/**
+ * Post-Combat 3-Choice Blueprint Salvage Draft (healthy roguelite run progression after EVERY fight!).
+ * Boss fights award rare Expedition Relics; regular skirmishes & elites award Carriages, Turrets, Orders & Augments.
+ */
+export function generatePostCombatDraft(
+  run: ActiveRunState,
+  nodeSeed: number,
+  isBoss: boolean,
+  isElite: boolean,
+): { item: AnyCatalogItem; synergyHint: string | null }[] {
+  const rng = new SeededRng((run.seed ^ nodeSeed ^ 0x3f71 ^ run.nodesCleared) >>> 0);
+  const picks: AnyCatalogItem[] = [];
+
+  if (isBoss) {
+    const pool = RELICS.filter((r) => !run.relicIds.includes(r.id));
+    const sampled = rng.sample(pool.length >= 3 ? pool : RELICS, 3);
+    picks.push(...sampled);
+  } else if (isElite) {
+    const rareCars = CARRIAGES.filter((c) => c.rarity !== 'Common');
+    const rareTurs = TURRETS.filter((t) => t.rarity !== 'Common');
+    const rareOrds = ORDERS.filter((o) => o.rarity !== 'Common');
+    picks.push(rng.pick(rareCars), rng.pick(rareTurs), rng.pick(rareOrds));
+  } else {
+    picks.push(rng.pick(CARRIAGES), rng.pick(ORDERS), rng.pick([...TURRETS, ...AUGMENTS]));
+  }
+
+  return picks.map((item) => ({
+    item,
+    synergyHint: getSynergyHintForItem(run, item),
+  }));
 }
 
 export interface SalvageChoice {
