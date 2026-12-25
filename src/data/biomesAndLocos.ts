@@ -2,6 +2,7 @@ import type {
   AchievementDef,
   BiomeDef,
   DailyRewardDef,
+  GuildContractDef,
   LeadLocomotiveDef,
 } from './types';
 
@@ -380,4 +381,19 @@ export const DAILY_REWARDS: DailyRewardDef[] = [
   { day: 5, title: 'Day 5 — Geometric Sail Charter', brass: 320, bonusLabel: '+320 Guild Brass', iconIndex: 1 },
   { day: 6, title: 'Day 6 — Surveyor Astrolabe Grant', brass: 400, bonusLabel: '+400 Guild Brass', iconIndex: 9 },
   { day: 7, title: 'Day 7 — Caravan Guild Master Chest', brass: 600, bonusLabel: '+600 Guild Brass', iconIndex: 23 },
+];
+
+export const GUILD_CONTRACTS: GuildContractDef[] = [
+  { id: 'con_ram_boulders', title: 'Sandstone Breaker', description: 'Shatter 5 desert lane boulders via Lead Prow Ram-Break.', rewardBrass: 140, rewardXp: 90, iconIndex: 2, target: 5, statKey: 'bouldersRammed' },
+  { id: 'con_dodge_mortars', title: 'Sirocco Evasion', description: 'Swerve lanes to cleanly evade 6 telegraphed mortar strikes.', rewardBrass: 150, rewardXp: 95, iconIndex: 1, target: 6, statKey: 'mortarsDodged' },
+  { id: 'con_boss_pods', title: 'Subsystem Surgeon', description: 'Destroy 2 Mega-Crawler Boss weakpoint pods in battle.', rewardBrass: 220, rewardXp: 140, iconIndex: 30, target: 2, statKey: 'bossPodsDestroyed' },
+  { id: 'con_steam_vent', title: 'Controlled Overheat', description: 'Trigger 4 Boiler Overpressure Steam Vent blasts against raiders.', rewardBrass: 160, rewardXp: 100, iconIndex: 0, target: 4, statKey: 'overheatVents' },
+  { id: 'con_forge_mk', title: 'Oasis Smithing', description: 'Reinforce 3 carriages to Mk II or Mk III at Oasis Bazaars.', rewardBrass: 180, rewardXp: 110, iconIndex: 11, target: 3, statKey: 'carriagesForged' },
+  { id: 'con_weld_fusion', title: 'Masterwork Welder', description: 'Perform 1 deterministic Masterwork Weld Fusion at the Bazaar Foundry.', rewardBrass: 240, rewardXp: 150, iconIndex: 8, target: 1, statKey: 'masterworkWelds' },
+  { id: 'con_cool_loops', title: 'Thermal Equilibrium', description: 'Ignite 3 active Condenser + Heat Vent cooling loops.', rewardBrass: 165, rewardXp: 105, iconIndex: 21, target: 3, statKey: 'coolingLoopsBuilt' },
+  { id: 'con_reorder', title: 'Dynamic Couplings', description: 'Reorder linked convoy carriages 6 times across expeditions.', rewardBrass: 130, rewardXp: 85, iconIndex: 22, target: 6, statKey: 'carriagesReordered' },
+  { id: 'con_orders', title: 'Brass Tablet Drill', description: 'Execute 25 Tactical Engineering Orders in combat.', rewardBrass: 150, rewardXp: 95, iconIndex: 16, target: 25, statKey: 'ordersPlayed' },
+  { id: 'con_ram_kills', title: 'Prow Crusher', description: 'Destroy 8 mechanical raiders via direct locomotive ramming.', rewardBrass: 190, rewardXp: 120, iconIndex: 6, target: 8, statKey: 'ramKills' },
+  { id: 'con_bazaar_trade', title: 'Caravan Quartermaster', description: 'Purchase 10 engineering blueprints at Oasis Bazaars.', rewardBrass: 170, rewardXp: 110, iconIndex: 29, target: 10, statKey: 'bazaarPurchases' },
+  { id: 'con_tier_3', title: 'High-Gale Charter', description: 'Clear a full expedition at Difficulty Tier 3 or higher.', rewardBrass: 360, rewardXp: 240, iconIndex: 15, target: 3, statKey: 'highestDifficultyCleared' },
 ];

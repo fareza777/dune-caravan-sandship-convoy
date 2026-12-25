@@ -1275,6 +1275,76 @@ html[data-theme='dark'] .rarity-Masterwork { color: #ffd466; }
   padding-bottom: 10px;
 }
 
+/* v3.0 Illustrated Location Banners (Oasis Bazaar & Salvage Yard) */
+.location-hero-banner {
+  position: relative;
+  height: 110px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  border: 2px solid var(--border-brass);
+  background-size: cover;
+  background-position: center;
+  overflow: hidden;
+  box-shadow: var(--shadow-plate);
+}
+
+.location-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(22, 10, 4, 0.14) 0%, rgba(22, 10, 4, 0.8) 100%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+/* v3.0 Dramatic Boss Warning Blueprint Banner */
+.boss-warning-banner {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 26%;
+  z-index: 28;
+  border-radius: 12px;
+  border: 2.5px solid #f0b144;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+.boss-warning-banner img {
+  display: block;
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+}
+
+.boss-warning-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, transparent, rgba(24, 8, 2, 0.94));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #fff3d2;
+}
+
+.boss-warning-caption span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: #ff9c42;
+}
+
+.boss-warning-caption strong {
+  font-family: var(--font-display);
+  font-size: 19px;
+  letter-spacing: 0.06em;
+}
+
 .safe-ad-spacer {
   position: absolute;
   left: 0;

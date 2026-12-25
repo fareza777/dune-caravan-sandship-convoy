@@ -2,10 +2,12 @@ import {
   ACHIEVEMENTS,
   CARRIAGE_BY_ID,
   DAILY_REWARDS,
+  GUILD_CONTRACTS,
   LOCOMOTIVE_BY_ID,
 } from '../data/catalog';
 import type {
   ActiveRunState,
+  AnyCatalogItem,
   ConvoyCarriageInstance,
   GameMode,
   PlayerStats,
@@ -14,9 +16,10 @@ import type {
 import { generateBiomeMap } from './mapGenerator';
 import { getDailyDesertSeed, getTodayDateKey } from './rng';
 
-export const SAVE_SCHEMA_VERSION = 2;
-const PRIMARY_KEY = 'dune_caravan_save_v2_primary';
-const BACKUP_KEY = 'dune_caravan_save_v2_backup';
+export const SAVE_SCHEMA_VERSION = 3;
+const PRIMARY_KEY = 'dune_caravan_save_v3_primary';
+const BACKUP_KEY = 'dune_caravan_save_v3_backup';
+const LEGACY_V2_KEY = 'dune_caravan_save_v2_primary';
 const LEGACY_V1_KEY = 'dune_caravan_save_v1_primary';
 
 interface SaveEnvelope {
@@ -50,6 +53,13 @@ export function createDefaultStats(): PlayerStats {
     dailySeedBestScore: 0,
     totalBrassEarned: 0,
     itemsDiscoveredCount: 12,
+    bouldersRammed: 0,
+    mortarsDodged: 0,
+    bossPodsDestroyed: 0,
+    overheatVents: 0,
+    masterworkWelds: 0,
+    carriagesForged: 0,
+    contractsCompleted: 0,
   };
 }
 
@@ -93,6 +103,7 @@ export function createDefaultSave(now: number = Date.now()): SaveData {
       'ord_12',
     ],
     claimedAchievements: [],
+    claimedContracts: [],
     dailyRewardDay: 0,
     lastDailyClaimDate: null,
     lastActiveTimestamp: now,
@@ -156,6 +167,9 @@ export function migrateSave(raw: Partial<SaveData>): SaveData {
     claimedAchievements: Array.isArray(raw.claimedAchievements)
       ? raw.claimedAchievements
       : [],
+    claimedContracts: Array.isArray(raw.claimedContracts)
+      ? raw.claimedContracts
+      : [],
   };
 }
 
@@ -165,8 +179,10 @@ export function loadSaveData(): SaveData {
     if (primary) return primary;
     const backup = parseEnvelope(localStorage.getItem(BACKUP_KEY));
     if (backup) return backup;
-    const legacy = parseEnvelope(localStorage.getItem(LEGACY_V1_KEY));
-    if (legacy) return legacy;
+    const legacyV2 = parseEnvelope(localStorage.getItem(LEGACY_V2_KEY));
+    if (legacyV2) return legacyV2;
+    const legacyV1 = parseEnvelope(localStorage.getItem(LEGACY_V1_KEY));
+    if (legacyV1) return legacyV1;
   } catch {
     // Fallback cleanly if storage unavailable
   }
@@ -272,6 +288,91 @@ export function claimAchievement(save: SaveData, achievementId: string): number 
   save.stats.totalBrassEarned += ach.rewardBrass;
   persistSaveData(save);
   return ach.rewardBrass;
+}
+
+export function getUnclaimedContracts(save: SaveData) {
+  return GUILD_CONTRACTS.filter(
+    (c) =>
+      !save.claimedContracts.includes(c.id) &&
+      save.stats[c.statKey] >= c.target,
+  );
+}
+
+export function claimContract(
+  save: SaveData,
+  contractId: string,
+): { brass: number; xp: number } | null {
+  const con = GUILD_CONTRACTS.find((c) => c.id === contractId);
+  if (!con) return null;
+  if (save.claimedContracts.includes(con.id)) return null;
+  if (save.stats[con.statKey] < con.target) return null;
+  save.claimedContracts.push(con.id);
+  save.guildBrass += con.rewardBrass;
+  save.guildXp += con.rewardXp;
+  save.stats.totalBrassEarned += con.rewardBrass;
+  save.stats.contractsCompleted += 1;
+  persistSaveData(save);
+  return { brass: con.rewardBrass, xp: con.rewardXp };
+}
+
+/** Creates a non-destructive Codex Test Rig sandbox run equipped with any blueprint! */
+export function createTestRigRun(save: SaveData, item: AnyCatalogItem): ActiveRunState {
+  const loco = LOCOMOTIVE_BY_ID.loco_rammer;
+  const seed = 777333;
+  const carriages = [
+    createCarriageInstance('car_05'), // Pressure Booster
+    createCarriageInstance('car_09'), // Condenser (forms Cooling Loop with Booster!)
+    createCarriageInstance('car_14'), // Ballista Wagon
+  ];
+  const deckOrderIds = [...loco.startingOrders];
+  const relicIds: string[] = [];
+
+  if (item.category === 'carriage') {
+    carriages.push(createCarriageInstance(item.id));
+  } else if (item.category === 'turret') {
+    carriages[2].turretId = item.id;
+  } else if (item.category === 'order') {
+    deckOrderIds.unshift(item.id, item.id);
+  } else if (item.category === 'augment') {
+    carriages[0].augmentIds.push(item.id);
+    carriages[2].augmentIds.push(item.id);
+  } else if (item.category === 'relic') {
+    relicIds.push(item.id);
+  }
+
+  const totalHull = Math.round(
+    (loco.baseHp + carriages.reduce((acc, c) => acc + c.maxHp, 0)) *
+      (1 + (save.workshop?.hullPlating ?? 0) * 0.08),
+  );
+  return {
+    seed,
+    mode: 'expedition',
+    difficultyTier: 1,
+    locomotiveId: loco.id,
+    biomeIndex: 1, // Red Sandstone Canyon proving grounds
+    nodesCleared: 0,
+    hullHp: totalHull,
+    hullMaxHp: totalHull,
+    water: 100,
+    maxWater: 100,
+    coal: 100,
+    maxCoal: 100,
+    tradeBrass: 200,
+    carriages,
+    deckOrderIds,
+    relicIds,
+    mapNodes: generateBiomeMap(seed, 1),
+    currentNodeId: null,
+    emergencyPatchUsed: false,
+    extraBazaarUsedNodeId: null,
+    enemiesDestroyed: 0,
+    bossesDefeated: 0,
+    bouldersRammed: 0,
+    mortarsDodged: 0,
+    isTestRig: true,
+    score: 0,
+    startedAt: Date.now(),
+  };
 }
 
 export function markDiscovered(save: SaveData, itemIds: string[]): void {

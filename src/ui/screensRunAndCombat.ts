@@ -29,6 +29,39 @@ const MAP_ICON_BY_TYPE: Record<MapNodeType, number> = {
   boss: 30,
 };
 
+const STANCE_LABELS: Record<string, string> = {
+  tight: 'TIGHT',
+  broadside: 'SIDE',
+  wedge: 'WEDGE',
+};
+
+function renderLoadoutSummaryCard(run: ActiveRunState): string {
+  const syn = evaluateConvoySynergies(run);
+  return `<div class="recess-panel" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;width:100%">
+    <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800">
+      <span>Convoy Loadout (${run.carriages.length} Cars)</span>
+      <span style="color:var(--teal-oasis)">${syn.coolingLoopCount} Loops · ${run.relicIds.length} Relics</span>
+    </div>
+    <div style="display:flex;gap:5px;overflow-x:auto">
+      ${run.carriages
+        .map((c) => {
+          const def = CARRIAGE_BY_ID[c.defId];
+          const tag = c.masterworkWelded ? 'MW' : (c.upgradeLevel ?? 1) > 1 ? `Mk${c.upgradeLevel}` : 'Mk1';
+          return `<div style="flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding:4px 6px;border-radius:6px;background:var(--surface-parchment);border:1px solid var(--border-brass);min-width:60px">
+            ${emblemHtml(def?.iconIndex ?? 0, 26, def?.sealHue)}
+            <span style="font-size:10px;font-weight:800;color:${c.masterworkWelded ? 'var(--copper-main)' : 'var(--teal-oasis)'}">${tag}</span>
+          </div>`;
+        })
+        .join('')}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:11.5px;font-weight:800;text-align:center">
+      <div>Scrapped: ${run.enemiesDestroyed}</div>
+      <div>Rammed: ${run.bouldersRammed ?? 0}</div>
+      <div>Dodged: ${run.mortarsDodged ?? 0}</div>
+    </div>
+  </div>`;
+}
+
 export function renderExpeditionMap(
   run: ActiveRunState,
   selectedCarriageIndex: number | null,
@@ -74,7 +107,7 @@ export function renderExpeditionMap(
           const bossCls = n.type === 'boss' ? 'boss' : '';
           return `<button class="map-pin ${stateCls} ${bossCls}" style="left:${(n.xNorm * 100).toFixed(1)}%;top:${(n.yNorm * 100).toFixed(1)}%" ${n.available ? `data-action="enter-node" data-id="${n.id}"` : 'disabled'}>
             ${emblemHtml(MAP_ICON_BY_TYPE[n.type], n.type === 'boss' ? 40 : 32)}
-            <span class="map-pin-label">${esc(n.type === 'boss' ? 'BOSS' : n.type.toUpperCase())}</span>
+            <span class="map-pin-label">${esc(n.type === 'boss' ? 'BOSS' : n.eliteModifier ? n.eliteModifier.split(' ')[0] : n.type.toUpperCase())}</span>
           </button>`;
         })
         .join('')}
@@ -141,9 +174,10 @@ export function renderCombatShell(
           ${snap.isBossFight ? `BOSS P${snap.bossPhase}: ${esc(snap.bossName)}` : `${esc(biome.name)} · W${snap.waveIndex}/${snap.totalWaves}`}
         </div>
         <div style="display:flex;gap:5px;align-items:center">
-          <span class="brass-pill combat-brass-pill" style="font-size:12px;padding:5px 9px">${run.tradeBrass} B</span>
-          <button class="brass-clasp sandstone compact combat-speed-btn" style="min-height:34px;padding:4px 9px;font-size:11.5px" data-action="combat-speed">${snap.speedMultiplier}×</button>
-          <button class="brass-clasp sandstone icon-only" style="min-height:34px;min-width:36px" data-action="combat-pause" title="Pause">${guiIconHtml('pause', 20)}</button>
+          <span class="brass-pill combat-brass-pill" style="font-size:11.5px;padding:5px 8px">${run.tradeBrass} B</span>
+          <button class="brass-clasp sandstone compact combat-stance-btn" style="min-height:34px;padding:4px 8px;font-size:11px" data-action="combat-stance" title="Cycle Formation Stance">${STANCE_LABELS[snap.stance] ?? 'TIGHT'}</button>
+          <button class="brass-clasp sandstone compact combat-speed-btn" style="min-height:34px;padding:4px 8px;font-size:11px" data-action="combat-speed">${snap.speedMultiplier}×</button>
+          <button class="brass-clasp sandstone icon-only" style="min-height:34px;min-width:34px" data-action="combat-pause" title="Pause">${guiIconHtml('pause', 19)}</button>
         </div>
       </div>
 
@@ -154,7 +188,10 @@ export function renderCombatShell(
       </div>
 
       <div class="combat-synergy-bar">
+        ${run.isTestRig ? `<span class="synergy-chip" style="border-color:#4de8de;color:#c2fffc">CODEX TEST RIG</span>` : ''}
         ${snap.tacticalSlowMo ? `<span class="synergy-chip" style="border-color:#ffe07a;color:#fff6cc">0.25× SLOW-MO AIM</span>` : ''}
+        ${snap.overheatProgress > 0.25 ? `<span class="synergy-chip warn">VENTING ${Math.round(snap.overheatProgress * 100)}%</span>` : ''}
+        ${snap.slipstreamTimer > 0 ? `<span class="synergy-chip loop">TAILWIND ${snap.slipstreamTimer.toFixed(0)}s</span>` : ''}
         ${snap.synergy.coolingLoopCount > 0 ? `<span class="synergy-chip loop">${guiIconHtml('loop', 14)} ${snap.synergy.coolingLoopCount} Loop</span>` : ''}
         ${snap.lowCoalWarning ? `<span class="synergy-chip warn">LOW COAL (-20% SPD)</span>` : ''}
         ${snap.activeBuffs.sandBrakeTimer > 0 ? `<span class="synergy-chip">ANCHOR ${snap.activeBuffs.sandBrakeTimer.toFixed(0)}s</span>` : ''}
@@ -163,6 +200,18 @@ export function renderCombatShell(
         ${snap.activeBuffs.overpressureTimer > 0 ? `<span class="synergy-chip">OVERDRIVE ${snap.activeBuffs.overpressureTimer.toFixed(0)}s</span>` : ''}
       </div>
     </div>
+
+    ${
+      snap.bossIntroTimer > 0 && snap.isBossFight
+        ? `<div class="boss-warning-banner anim-modal">
+            <img src="./art/banner_boss_warning.webp" alt="Mega-Crawler Boss Warning" />
+            <div class="boss-warning-caption">
+              <span>MEGA-CRAWLER DETECTED</span>
+              <strong>${esc(snap.bossName)}</strong>
+            </div>
+          </div>`
+        : ''
+    }
 
     <!-- Bottom Lane Rudder + Ultimate Throttle Lever + Hammered Bronze Command Tablets -->
     <div class="combat-hand-dock">
@@ -228,7 +277,7 @@ export function renderCombatShell(
                   : ''
               }
               <button class="brass-clasp" data-action="combat-resume">${guiIconHtml('play', 20)}<span>Resume</span></button>
-              <button class="brass-clasp sandstone" data-action="nav" data-screen="hub">${guiIconHtml('back', 18)}<span>Hub (Auto-Saved)</span></button>
+              <button class="brass-clasp sandstone" data-action="${run.isTestRig ? 'exit-test-rig' : 'nav'}" data-screen="hub">${guiIconHtml('back', 18)}<span>${run.isTestRig ? 'Exit Test Rig to Codex' : 'Hub (Auto-Saved)'}</span></button>
             </div>
           </div>`
         : ''
@@ -267,7 +316,11 @@ export function renderCombatShell(
                   : ''
               }
 
-              <button class="brass-clasp sandstone compact" data-action="finish-combat-victory">Skip Draft (+45 Trade Brass)</button>
+              ${
+                run.isTestRig
+                  ? `<button class="brass-clasp teal" data-action="exit-test-rig">Return to Compendium Codex</button>`
+                  : `<button class="brass-clasp sandstone compact" data-action="finish-combat-victory">Skip Draft (+45 Trade Brass)</button>`
+              }
             </div>
           </div>`
         : ''
@@ -278,21 +331,22 @@ export function renderCombatShell(
         ? `<div class="modal-backdrop">
             <div class="sandstone-plate modal-card anim-modal">
               <div style="text-align:center">
-                ${emblemHtml(10, 56)}
-                <h3 class="section-heading" style="margin-top:6px;color:var(--danger-rust)">Convoy Hull Breached</h3>
-                <div style="font-size:13.5px;font-weight:800;color:var(--ink-secondary);margin-top:3px">
+                ${emblemHtml(10, 52)}
+                <h3 class="section-heading" style="margin-top:4px;color:var(--danger-rust)">Convoy Hull Breached</h3>
+                <div style="font-size:13px;font-weight:800;color:var(--ink-secondary);margin-top:2px">
                   Score ${run.score.toLocaleString()} · ${run.nodesCleared} Nodes Cleared
                 </div>
               </div>
-              <p class="narrative-text" style="margin:0">
-                Boiler pressure drops across fractured couplings. Your salvaged Guild Brass and Rank XP have been relayed to Drydock.
-              </p>
+              ${renderLoadoutSummaryCard(run)}
               ${
-                !run.emergencyPatchUsed
+                !run.isTestRig && !run.emergencyPatchUsed
                   ? `<button class="brass-clasp teal" data-action="emergency-hull-patch">Emergency Oasis Patch (+45% · Ad)</button>`
                   : ''
               }
-              <button class="brass-clasp" data-action="finish-combat-defeat">Return to Drydock</button>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <button class="brass-clasp sandstone compact" data-action="share-progress">${guiIconHtml('share', 18)}<span>Share</span></button>
+                <button class="brass-clasp compact" data-action="${run.isTestRig ? 'exit-test-rig' : 'finish-combat-defeat'}">${run.isTestRig ? 'To Codex' : 'Drydock'}</button>
+              </div>
             </div>
           </div>`
         : ''
@@ -307,10 +361,13 @@ export function renderBazaar(
   maxCars: number,
 ): string {
   const extraUsed = run.extraBazaarUsedNodeId === node.id;
+  const weldCandidateIdx = run.carriages.findIndex((c) => !c.masterworkWelded);
   return `<div class="subscreen anim-screen">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <h2 class="section-heading">Oasis Bazaar</h2>
-      <span class="brass-pill">${run.tradeBrass} BRASS</span>
+    <div class="location-hero-banner" style="background-image:url('./art/bg_bazaar_oasis.webp')">
+      <div class="location-hero-overlay">
+        <h2 class="section-heading" style="color:#fff8e6;text-shadow:0 2px 6px rgba(0,0,0,0.8)">Oasis Bazaar</h2>
+        <span class="brass-pill">${run.tradeBrass} BRASS</span>
+      </div>
     </div>
 
     <div class="combat-gauges-grid">
@@ -326,9 +383,9 @@ export function renderBazaar(
     </div>
 
     <div class="subscreen-scroll">
-      <!-- Foundry Services: Reinforce Carriage to Mk II/III + Trim Command Deck -->
+      <!-- Foundry Services: Reinforce Carriage to Mk II/III + Masterwork Weld Fusion + Deck Trim -->
       <div class="sandstone-plate" style="padding:9px 11px;display:flex;flex-direction:column;gap:6px">
-        <div style="font-family:var(--font-display);font-weight:800;font-size:13.5px">Foundry Forge & Deck Tuning</div>
+        <div style="font-family:var(--font-display);font-weight:800;font-size:13.5px">Foundry Forge, Weld Fusion & Deck</div>
         <div style="display:flex;gap:6px;overflow-x:auto">
           ${run.carriages
             .map((car, idx) => {
@@ -342,9 +399,14 @@ export function renderBazaar(
             })
             .join('')}
         </div>
-        <button class="brass-clasp sandstone compact" data-action="bazaar-purge-order" ${stock.purgedThisVisit || run.deckOrderIds.length <= 5 || run.tradeBrass < stock.deckPurgeCost ? 'disabled' : ''}>
-          ${stock.purgedThisVisit ? 'Deck Trimmed This Visit' : `Trim Oldest Tablet (${run.deckOrderIds.length} cards · ${stock.deckPurgeCost}B)`}
-        </button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          <button class="brass-clasp teal compact" style="font-size:11.5px" data-action="bazaar-weld-fusion" data-idx="${weldCandidateIdx}" ${stock.weldedThisVisit || weldCandidateIdx < 0 || run.tradeBrass < stock.weldFusionCost ? 'disabled' : ''}>
+            ${stock.weldedThisVisit ? 'Welded' : `Masterwork Weld (${stock.weldFusionCost}B)`}
+          </button>
+          <button class="brass-clasp sandstone compact" style="font-size:11.5px" data-action="bazaar-purge-order" ${stock.purgedThisVisit || run.deckOrderIds.length <= 5 || run.tradeBrass < stock.deckPurgeCost ? 'disabled' : ''}>
+            ${stock.purgedThisVisit ? 'Trimmed' : `Trim Deck (${stock.deckPurgeCost}B)`}
+          </button>
+        </div>
       </div>
 
       ${stock.items
@@ -382,10 +444,14 @@ export function renderBazaar(
 
 export function renderSalvageYard(choices: SalvageChoice[]): string {
   return `<div class="subscreen anim-screen">
-    <h2 class="section-heading">Scrap Salvage Yard</h2>
-    <div class="sandstone-plate" style="padding:11px 13px">
-      <p class="narrative-text" style="margin:0">
-        Half-buried crawler chassis line the dune ridge. Couple one intact module onto your convoy or strip the bronze plates for Trade Brass.
+    <div class="location-hero-banner" style="background-image:url('./art/bg_salvage_yard.webp')">
+      <div class="location-hero-overlay">
+        <h2 class="section-heading" style="color:#fff8e6;text-shadow:0 2px 6px rgba(0,0,0,0.8)">Scrap Salvage Yard</h2>
+      </div>
+    </div>
+    <div class="sandstone-plate" style="padding:10px 12px">
+      <p class="narrative-text" style="margin:0;font-size:13.5px">
+        Half-buried crawler chassis line the dune trench. Couple one intact module onto your convoy or strip bronze plates for Trade Brass.
       </p>
     </div>
     <div class="subscreen-scroll">
@@ -439,6 +505,7 @@ export function renderRunVictoryScreen(run: ActiveRunState): string {
       <div style="font-size:14px;font-weight:800;color:var(--teal-oasis)">
         Score ${run.score.toLocaleString()} · +${guildReward} Guild Brass · +450 Rank XP
       </div>
+      ${renderLoadoutSummaryCard(run)}
       <div class="geo-divider"><span class="geo-divider-gem"></span></div>
       <p class="narrative-text" style="margin:0">
         Your Sandship Convoy rolls triumphantly beneath the alabaster aqueducts of Citadel Oasis. Your blueprint record and Guild Brass reward are now logged in Drydock.

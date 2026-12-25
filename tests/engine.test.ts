@@ -5,6 +5,7 @@ import {
   BIOMES,
   CATALOG_COUNTS,
   DAILY_REWARDS,
+  GUILD_CONTRACTS,
   LEAD_LOCOMOTIVES,
 } from '../src/data/catalog';
 import { CombatEngine, LANE_XS } from '../src/engine/combatEngine';
@@ -14,10 +15,12 @@ import {
   generatePostCombatDraft,
 } from '../src/engine/mapGenerator';
 import {
+  claimContract,
   claimDailyReward,
   computeOfflineRewards,
   createCarriageInstance,
   createDefaultSave,
+  createTestRigRun,
   getDifficultyModifierSummary,
   getGuildRankInfo,
   hydrateSaveFromNative,
@@ -233,8 +236,73 @@ describe('v2.0 Flagship Overhaul Mechanics (Steering, Ultimates, Slow-Mo, Forge,
     expect(getDifficultyModifierSummary(5)).toContain('+');
 
     const migrated = migrateSave({ schemaVersion: 1, guildBrass: 500 });
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.guildBrass).toBe(500);
     expect(migrated.workshop.hullPlating).toBe(0);
+    expect(migrated.claimedContracts).toEqual([]);
+  });
+});
+
+describe('v3.0 Grand Overhaul (Multi-Part Bosses, Lane Hazards, Stances, Overheat Vent, Contracts, Fusion & Test Rig)', () => {
+  it('spawns Multi-Part Boss weakpoints, cycles Formation Stances, and triggers Overheat Steam Vent Blast', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    const bossNode = run.mapNodes.find((n) => n.type === 'boss')!;
+    let vented = 0;
+    const engine = new CombatEngine(
+      run,
+      bossNode,
+      { onOverheatVent: () => { vented += 1; } },
+      save.workshop,
+    );
+
+    const boss = engine.enemies.find((e) => e.isBoss);
+    expect(boss).toBeDefined();
+    expect(boss!.subsystems).toBeDefined();
+    expect(boss!.subsystems!.leftPodHp).toBeGreaterThan(0);
+    expect(boss!.subsystems!.rightPlowHp).toBeGreaterThan(0);
+    expect(engine.hazards.length).toBeGreaterThan(0);
+
+    // Cycle all 3 mechanical convoy stances
+    expect(engine.stance).toBe('tight');
+    expect(engine.cycleStance()).toBe('broadside');
+    expect(engine.cycleStance()).toBe('wedge');
+    expect(engine.cycleStance()).toBe('tight');
+
+    // Hold 100% Steam for >2.6s -> Boiler Overpressure Auto-Vent Blast!
+    engine.steam = 100;
+    for (let i = 0; i < 180; i++) {
+      if (vented === 0) engine.steam = 100;
+      engine.step(1 / 60);
+    }
+    expect(vented).toBeGreaterThanOrEqual(1);
+  });
+
+  it('validates 12 Prinsip-Salaf Guild Contracts, Masterwork Weld Fusion & Codex Test Rig sandbox', () => {
+    expect(GUILD_CONTRACTS.length).toBe(12);
+    const forbidden = /\b(camel|horse|falcon|magic|genie|gacha|guitar|harp|drum|music|skull|face|eyes)\b/i;
+    for (const con of GUILD_CONTRACTS) {
+      expect(`${con.title} ${con.description}`).not.toMatch(forbidden);
+    }
+
+    const save = createDefaultSave();
+    save.stats.bouldersRammed = 5;
+    const res = claimContract(save, 'con_ram_boulders');
+    expect(res).not.toBeNull();
+    expect(res!.brass).toBe(140);
+    expect(save.guildXp).toBe(90);
+
+    // Masterwork Weld Fusion amplifies carriage synergy stats by +35%!
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    const before = evaluateConvoySynergies(run);
+    run.carriages[0].masterworkWelded = true;
+    const after = evaluateConvoySynergies(run);
+    expect(after.carriages[0].damageMult).toBeGreaterThan(before.carriages[0].damageMult);
+    expect(after.carriages[0].armorTotal).toBeGreaterThan(before.carriages[0].armorTotal);
+
+    // Codex Test Rig creates a non-destructive proving-ground sandbox equipped with any catalog item
+    const rig = createTestRigRun(save, ALL_CATALOG_ITEMS[0]);
+    expect(rig.isTestRig).toBe(true);
+    expect(rig.carriages.some((c) => c.defId === ALL_CATALOG_ITEMS[0].id)).toBe(true);
   });
 });

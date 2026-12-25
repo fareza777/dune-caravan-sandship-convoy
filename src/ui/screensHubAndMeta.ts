@@ -4,6 +4,7 @@ import {
   ALL_CATALOG_ITEMS,
   CATALOG_COUNTS,
   DAILY_REWARDS,
+  GUILD_CONTRACTS,
   LEAD_LOCOMOTIVES,
 } from '../data/catalog';
 import {
@@ -22,6 +23,7 @@ import {
   getGuildRankInfo,
   getMaxCarriagesForRun,
   getUnclaimedAchievements,
+  getUnclaimedContracts,
 } from '../engine/saveSystem';
 import {
   catalogItemSummaryHtml,
@@ -40,20 +42,23 @@ export interface HubUiState {
   compendiumCategory: 'all' | ItemCategory | 'locomotive';
   compendiumTag: 'all' | SynergyTag;
   compendiumSelectedItem: AnyCatalogItem | null;
+  awardsTab: 'awards' | 'contracts';
   showPrivacyModal: boolean;
   confirmResetStep: boolean;
   offlineClaimedThisSession: boolean;
   removeAdsPrice: string;
+  cloudStatus: string;
 }
 
 export function renderBrassNavRail(activeScreen: string, save: SaveData): string {
   const dailyReady = canClaimDailyReward(save);
-  const unclaimedAch = getUnclaimedAchievements(save).length;
+  const unclaimedTotal =
+    getUnclaimedAchievements(save).length + getUnclaimedContracts(save).length;
   const tabs: { id: string; label: string; icon: string; badge?: number }[] = [
     { id: 'hub', label: 'Convoy', icon: guiIconHtml('compass', 24) },
     { id: 'drydock', label: 'Drydock', icon: emblemHtml(11, 24) },
     { id: 'compendium', label: 'Codex', icon: guiIconHtml('scroll', 24) },
-    { id: 'achievements', label: 'Awards', icon: guiIconHtml('seal', 24), badge: unclaimedAch },
+    { id: 'achievements', label: 'Awards', icon: guiIconHtml('seal', 24), badge: unclaimedTotal },
     { id: 'daily', label: 'Daily', icon: emblemHtml(23, 24), badge: dailyReady ? 1 : 0 },
   ];
   return `<nav class="brass-nav-rail">
@@ -542,7 +547,10 @@ export function renderCompendium(save: SaveData, ui: HubUiState): string {
               <div style="font-size:14px;font-weight:700">${esc(ui.compendiumSelectedItem.description)}</div>
               <div class="geo-divider"><span class="geo-divider-gem"></span></div>
               <p class="narrative-text" style="margin:0">${esc(ui.compendiumSelectedItem.lore)}</p>
-              <button class="brass-clasp" data-action="comp-close">Close Blueprint</button>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <button class="brass-clasp teal compact" data-action="launch-test-rig" data-id="${ui.compendiumSelectedItem.id}">${guiIconHtml('play', 18)}<span>Test Rig</span></button>
+                <button class="brass-clasp sandstone compact" data-action="comp-close">Close</button>
+              </div>
             </div>
           </div>`
         : ''
@@ -587,37 +595,70 @@ export function renderDailyRewards(save: SaveData): string {
   ${renderBrassNavRail('daily', save)}`;
 }
 
-export function renderAchievements(save: SaveData): string {
+export function renderAchievements(save: SaveData, ui: HubUiState): string {
+  const isContracts = ui.awardsTab === 'contracts';
   return `<div class="subscreen with-rail anim-screen">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <h2 class="section-heading">Guild Awards</h2>
-      <span class="brass-pill">${save.claimedAchievements.length}/${ACHIEVEMENTS.length}</span>
+      <h2 class="section-heading">${isContracts ? 'Guild Contracts' : 'Guild Awards'}</h2>
+      <span class="brass-pill">${isContracts ? `${save.claimedContracts.length}/${GUILD_CONTRACTS.length}` : `${save.claimedAchievements.length}/${ACHIEVEMENTS.length}`}</span>
+    </div>
+
+    <div class="mode-tabs">
+      <button class="mode-tab ${!isContracts ? 'active' : ''}" data-action="set-awards-tab" data-tab="awards">Awards (${ACHIEVEMENTS.length})</button>
+      <button class="mode-tab ${isContracts ? 'active' : ''}" data-action="set-awards-tab" data-tab="contracts">Contracts (${GUILD_CONTRACTS.length})</button>
     </div>
 
     <div class="subscreen-scroll">
-      ${ACHIEVEMENTS.map((ach) => {
-        const val = save.stats[ach.statKey];
-        const done = val >= ach.target;
-        const claimed = save.claimedAchievements.includes(ach.id);
-        const pct = Math.min(100, Math.round((val / ach.target) * 100));
-        return `<div class="item-row-card">
-          ${emblemHtml(ach.iconIndex, 42)}
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:800;font-size:14px">${esc(ach.title)}</div>
-            <div style="font-size:12.5px;color:var(--ink-secondary)">${esc(ach.description)}</div>
-            <div style="margin-top:5px;height:7px;background:var(--surface-recess);border-radius:99px;overflow:hidden;border:1px solid var(--border-soft)">
-              <div style="height:100%;width:${pct}%;background:${done ? 'var(--ok-emerald)' : 'var(--copper-main)'}"></div>
-            </div>
-          </div>
-          ${
-            claimed
-              ? guiIconHtml('check', 26)
-              : done
-                ? `<button class="brass-clasp teal compact" data-action="claim-ach" data-id="${ach.id}">+${ach.rewardBrass} B</button>`
-                : `<span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--ink-muted)">${Math.min(val, ach.target)}/${ach.target}</span>`
-          }
-        </div>`;
-      }).join('')}
+      ${
+        isContracts
+          ? GUILD_CONTRACTS.map((con) => {
+              const val = save.stats[con.statKey] ?? 0;
+              const done = val >= con.target;
+              const claimed = save.claimedContracts.includes(con.id);
+              const pct = Math.min(100, Math.round((val / con.target) * 100));
+              return `<div class="item-row-card">
+                ${emblemHtml(con.iconIndex, 42)}
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:800;font-size:14px">${esc(con.title)}</div>
+                  <div style="font-size:12.5px;color:var(--ink-secondary)">${esc(con.description)}</div>
+                  <div style="font-size:11.5px;font-weight:800;color:var(--teal-oasis);margin-top:2px">+${con.rewardBrass} Brass · +${con.rewardXp} Rank XP</div>
+                  <div style="margin-top:4px;height:7px;background:var(--surface-recess);border-radius:99px;overflow:hidden;border:1px solid var(--border-soft)">
+                    <div style="height:100%;width:${pct}%;background:${done ? 'var(--ok-emerald)' : 'var(--teal-oasis)'}"></div>
+                  </div>
+                </div>
+                ${
+                  claimed
+                    ? guiIconHtml('check', 26)
+                    : done
+                      ? `<button class="brass-clasp teal compact" data-action="claim-contract" data-id="${con.id}">Claim</button>`
+                      : `<span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--ink-muted)">${Math.min(val, con.target)}/${con.target}</span>`
+                }
+              </div>`;
+            }).join('')
+          : ACHIEVEMENTS.map((ach) => {
+              const val = save.stats[ach.statKey] ?? 0;
+              const done = val >= ach.target;
+              const claimed = save.claimedAchievements.includes(ach.id);
+              const pct = Math.min(100, Math.round((val / ach.target) * 100));
+              return `<div class="item-row-card">
+                ${emblemHtml(ach.iconIndex, 42)}
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:800;font-size:14px">${esc(ach.title)}</div>
+                  <div style="font-size:12.5px;color:var(--ink-secondary)">${esc(ach.description)}</div>
+                  <div style="margin-top:5px;height:7px;background:var(--surface-recess);border-radius:99px;overflow:hidden;border:1px solid var(--border-soft)">
+                    <div style="height:100%;width:${pct}%;background:${done ? 'var(--ok-emerald)' : 'var(--copper-main)'}"></div>
+                  </div>
+                </div>
+                ${
+                  claimed
+                    ? guiIconHtml('check', 26)
+                    : done
+                      ? `<button class="brass-clasp teal compact" data-action="claim-ach" data-id="${ach.id}">+${ach.rewardBrass} B</button>`
+                      : `<span style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:var(--ink-muted)">${Math.min(val, ach.target)}/${ach.target}</span>`
+                }
+              </div>`;
+            }).join('')
+      }
     </div>
   </div>
   ${renderBrassNavRail('achievements', save)}`;
@@ -688,13 +729,15 @@ export function renderSettings(save: SaveData, ui: HubUiState): string {
             : `<div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:13.5px;font-weight:800;color:var(--ok-emerald)">${guiIconHtml('check', 20)}<span>Remove Ads Owned</span></div>`
         }
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <button class="brass-clasp sandstone compact" data-action="restore-purchases">${guiIconHtml('loop', 18)}<span>Restore</span></button>
-          <button class="brass-clasp sandstone compact" data-action="rate-app">${guiIconHtml('seal', 18)}<span>Rate</span></button>
+          <button class="brass-clasp sandstone compact" data-action="cloud-sync">${guiIconHtml('loop', 18)}<span>Cloud Sync</span></button>
+          <button class="brass-clasp sandstone compact" data-action="restore-purchases">${guiIconHtml('check', 18)}<span>Restore IAP</span></button>
         </div>
+        <div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);text-align:center">${esc(ui.cloudStatus)}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="brass-clasp sandstone compact" data-action="rate-app">${guiIconHtml('seal', 18)}<span>Rate App</span></button>
           <button class="brass-clasp sandstone compact" data-action="replay-cinematic">${guiIconHtml('play', 18)}<span>Intro VO</span></button>
-          <button class="brass-clasp sandstone compact" data-action="open-privacy">${guiIconHtml('scroll', 18)}<span>Privacy</span></button>
         </div>
+        <button class="brass-clasp sandstone compact" data-action="open-privacy">${guiIconHtml('scroll', 18)}<span>Privacy Policy</span></button>
         ${
           ui.confirmResetStep
             ? `<button class="brass-clasp danger compact" data-action="confirm-reset-save">Tap Again to Erase Save</button>`

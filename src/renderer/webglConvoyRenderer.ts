@@ -34,7 +34,7 @@ void main() {
 }
 `;
 
-// v2.0 High-Speed Organic Sculpted Saharan Dunes (5 noise lookups/px + hardware dFdx/dFdy slope normals -> locked 60 FPS!)
+// v3.0 High-Speed Organic Sculpted Saharan Dunes + Dynamic Per-Biome Weather + Hardware dFdx/dFdy Slope Normals
 const TERRAIN_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -45,6 +45,8 @@ uniform float uScroll;
 uniform float uDarkMode;
 uniform float uWindAngle;
 uniform float uBiomeIdx;
+uniform float uCamZoom;
+uniform vec2 uCamShift;
 uniform vec3 uSandLight;
 uniform vec3 uSandShadow;
 uniform vec2 uConvoyCenter;
@@ -72,10 +74,13 @@ float fbm2(vec2 p) {
 }
 
 void main() {
-  // Subtle sunlit mirage heat-haze near upper horizon
-  float hazeMask = smoothstep(0.62, 0.99, vUv.y) * (1.0 - uDarkMode * 0.78);
-  vec2 uv = vUv;
-  uv.x += sin(vUv.y * 36.0 - uTime * 3.4) * 0.0022 * hazeMask;
+  // Dynamic camera micro-zoom & lane-swerve lean
+  vec2 uv = (vUv - 0.5) / uCamZoom + 0.5 + uCamShift;
+
+  // Subtle sunlit mirage heat-haze near upper horizon (strongest on Alkali Salt Flats)
+  float hazeBoost = uBiomeIdx < 0.5 ? 1.35 : 0.9;
+  float hazeMask = smoothstep(0.60, 0.99, uv.y) * (1.0 - uDarkMode * 0.78);
+  uv.x += sin(uv.y * 36.0 - uTime * 3.5) * 0.0022 * hazeMask * hazeBoost;
 
   // World-scrolling organic Saharan barchan crescent dunes (5 noise lookups total!)
   vec2 wp = vec2(uv.x * 2.5, uv.y * 4.4 + uScroll * 0.0068);
@@ -85,7 +90,7 @@ void main() {
   float ridgeB = noise(wp * 2.35 - warp * 0.55);
   float h = clamp(ridgeA * 0.68 + ridgeB * 0.32, 0.0, 1.0);
 
-  // Zero-cost hardware derivative slope normal (crisp directional desert sun shading, ZERO zebra stripes!)
+  // Zero-cost hardware derivative slope normal (crisp directional desert sun shading!)
   vec3 duneN = normalize(vec3(-dFdx(h) * 240.0, -dFdy(h) * 240.0, 1.0));
   vec3 sunDir = normalize(mix(vec3(-0.56, 0.44, 0.70), vec3(0.45, 0.40, 0.80), uDarkMode));
   float ndl = clamp(dot(duneN, sunDir) * 0.5 + 0.5, 0.0, 1.0);
@@ -94,7 +99,6 @@ void main() {
   float fineRipple = sin(wp.y * 52.0 + wp.x * 16.0 * cos(uWindAngle) + warp.x * 8.5) * 0.5 + 0.5;
   float silicaGrain = (hash(floor(wp * 64.0)) - 0.5) * 0.036;
 
-  // Rich warm golden-sandstone / moonlit-indigo base
   vec3 col = mix(uSandShadow, uSandLight, smoothstep(0.18, 0.86, ndl * 0.70 + h * 0.30));
   col += (fineRipple - 0.5) * (uDarkMode > 0.5 ? 0.024 : 0.042);
   col += silicaGrain;
@@ -102,18 +106,31 @@ void main() {
   // Crisp sunlit crest silica glint
   float crest = pow(smoothstep(0.68, 0.97, ndl * h), 2.4);
   vec3 glintTint = mix(vec3(1.0, 0.92, 0.72), vec3(0.42, 0.58, 0.86), uDarkMode);
-  col += glintTint * crest * (uDarkMode > 0.5 ? 0.16 : 0.22);
+  col += glintTint * crest * (uDarkMode > 0.5 ? 0.16 : (uBiomeIdx < 0.5 ? 0.28 : 0.20));
 
-  // Distinct Biome Flank Borders (Citadel Oasis turquoise canals / Red Canyon rock ledges)
+  // DYNAMIC PER-BIOME WEATHER & ATMOSPHERE PASSES!
   float edgeDist = min(uv.x, 1.0 - uv.x);
   float edgeMask = smoothstep(0.095, 0.02, edgeDist + (warp.x - 0.5) * 0.03);
+
   if (uBiomeIdx > 2.5) {
-    vec3 oasisWater = mix(vec3(0.12, 0.62, 0.64), vec3(0.07, 0.30, 0.38), uDarkMode);
-    float shimmer = 0.88 + 0.12 * sin(wp.y * 24.0 - uTime * 3.0);
-    col = mix(col, oasisWater * shimmer, edgeMask * 0.85);
+    // Act IV Citadel Oasis: sunlit turquoise aqueduct channels + refreshing mist!
+    vec3 oasisWater = mix(vec3(0.12, 0.64, 0.66), vec3(0.07, 0.30, 0.40), uDarkMode);
+    float shimmer = 0.86 + 0.14 * sin(wp.y * 26.0 - uTime * 3.4);
+    col = mix(col, oasisWater * shimmer, edgeMask * 0.88);
+    float mist = smoothstep(0.72, 1.0, uv.y) * (1.0 - uDarkMode * 0.5);
+    col = mix(col, vec3(0.74, 0.94, 0.92), mist * 0.16);
+  } else if (uBiomeIdx > 1.5) {
+    // Act III Obsidian Basalt Ridge: dark volcanic ledges + drifting glowing ash embers!
+    vec3 basalt = mix(uSandShadow * 0.52, uSandShadow * 0.42, uDarkMode);
+    col = mix(col, basalt, edgeMask * 0.78);
+    float ember = step(0.9965, hash(floor(vec2(uv.x * 58.0 + sin(uTime * 0.4), uv.y * 92.0 + uTime * 1.4))));
+    col += vec3(1.0, 0.45, 0.10) * ember * 0.82;
   } else if (uBiomeIdx > 0.5) {
-    vec3 ledge = mix(uSandShadow * 0.62, uSandShadow * 0.5, uDarkMode);
-    col = mix(col, ledge, edgeMask * 0.72);
+    // Act II Red Sandstone Canyon: dramatic canyon wall ledges + rolling overhead cloud/mesa shadows!
+    vec3 canyonWall = mix(uSandShadow * 0.58, uSandShadow * 0.46, uDarkMode);
+    col = mix(col, canyonWall, edgeMask * 0.76);
+    float shadowBand = smoothstep(0.30, 0.74, sin(uv.x * 2.1 + uv.y * 3.6 - uTime * 0.45 + warp.x * 1.3) * 0.5 + 0.5);
+    col *= mix(0.79, 1.05, shadowBand);
   }
 
   // Twin caterpillar tread ruts trailing behind current convoy lane!
@@ -121,13 +138,13 @@ void main() {
   float behindConvoy = smoothstep(uConvoyCenter.y + 0.02, uConvoyCenter.y - 0.07, uv.y);
   float rut = exp(-pow((trackDx - 0.056) / 0.015, 2.0)) * behindConvoy;
   float cleats = 0.72 + 0.28 * sin(wp.y * 74.0);
-  col = mix(col, uSandShadow * 0.66, rut * cleats * 0.54);
+  col = mix(col, uSandShadow * 0.64, rut * cleats * 0.55);
 
   // Subtle carved guide tracks for the 3 steering lanes
   for (int i = -1; i <= 1; i++) {
     float lx = 0.5 + float(i) * (93.0 / 450.0);
     float laneLine = exp(-pow((uv.x - lx) / 0.004, 2.0));
-    col = mix(col, mix(uSandShadow, vec3(0.45, 0.56, 0.78), uDarkMode), laneLine * 0.06);
+    col = mix(col, mix(uSandShadow, vec3(0.45, 0.56, 0.78), uDarkMode), laneLine * 0.065);
   }
 
   // Warm golden oil-lantern spill across moonlit dunes in Dark Mode!
@@ -136,11 +153,10 @@ void main() {
     float lanternGlow = exp(-dConvoy * dConvoy * 12.5);
     col += vec3(0.48, 0.28, 0.08) * lanternGlow;
   } else {
-    float horizon = smoothstep(0.78, 1.0, vUv.y);
-    col = mix(col, vec3(0.98, 0.90, 0.74), horizon * 0.26);
+    float horizon = smoothstep(0.78, 1.0, uv.y);
+    col = mix(col, vec3(0.98, 0.90, 0.74), horizon * 0.24);
   }
 
-  // Rich painterly vignette for crisp center-arena readability
   float vig = smoothstep(0.96, 0.32, length((vUv - 0.5) * vec2(1.12, 0.88)));
   col *= mix(0.84, 1.0, vig);
 
@@ -148,6 +164,7 @@ void main() {
 }
 `;
 
+// v3.0 Animated PBR Sprite Shader (camera micro-zoom + sailcloth wind flutter + diegetic damage!)
 const SPRITE_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aCorner;
@@ -157,19 +174,30 @@ uniform vec2 uPos;
 uniform vec2 uSize;
 uniform float uAngle;
 uniform vec4 uUvRect;
+uniform float uTime;
+uniform float uSailFlutter;
+uniform float uCamZoom;
+uniform vec2 uCamOffset;
 
 out vec2 vUv;
 out vec2 vWorldPos;
 
 void main() {
+  vec2 corner = aCorner;
+  // Wind-billowing sailcloth animation on Wind-Sail carriages & Twin-Sail Glider!
+  if (uSailFlutter > 0.01) {
+    float billow = sin(uTime * 7.2 + corner.y * 5.0 + uPos.y * 0.04) * 0.045 * uSailFlutter;
+    corner.x += billow * (0.5 + corner.y);
+  }
   float c = cos(uAngle);
   float s = sin(uAngle);
-  vec2 scaled = aCorner * uSize;
+  vec2 scaled = corner * uSize;
   vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
   vec2 worldPos = uPos + rotated;
   vWorldPos = worldPos;
 
-  vec2 ndc = (worldPos / uViewport) * 2.0 - 1.0;
+  vec2 centered = (worldPos - uViewport * 0.5) * uCamZoom + uViewport * 0.5 + uCamOffset;
+  vec2 ndc = (centered / uViewport) * 2.0 - 1.0;
   ndc.y = -ndc.y;
   gl_Position = vec4(ndc, 0.0, 1.0);
 
@@ -178,7 +206,6 @@ void main() {
 }
 `;
 
-// v2.0 High-Contrast Sculpted PBR Shader (rich hammered-copper saturation + crisp silhouette pop!)
 const SPRITE_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -195,6 +222,7 @@ uniform float uDarkMode;
 uniform float uHitFlash;
 uniform float uBoostGlow;
 uniform float uIsShadow;
+uniform float uDamageFrac;
 uniform float uTime;
 
 void main() {
@@ -207,7 +235,6 @@ void main() {
     return;
   }
 
-  // Deepen washed-out specular whites into rich physical copper, alabaster & cedar tones!
   vec3 raw = albedoSample.rgb;
   float luma = dot(raw, vec3(0.299, 0.587, 0.114));
   vec3 base = mix(vec3(luma), raw, 1.24) * 0.91;
@@ -243,7 +270,7 @@ void main() {
   vec3 lit = base * (ambColor + keyColor * ndl * 0.92) * ao;
   lit += specColor * spec * glintWave * (uDarkMode > 0.5 ? 0.58 : 0.82);
 
-  // Subtle warm bronze silhouette edge darkening on grazing angles so vehicles POP over bright dunes!
+  // Subtle warm bronze silhouette edge darkening so vehicles POP over bright dunes
   float edgeDark = smoothstep(0.0, 0.45, max(dot(N, V), 0.0));
   lit *= mix(0.68, 1.0, edgeDark);
 
@@ -257,6 +284,14 @@ void main() {
     lit += vec3(0.28, 0.16, 0.04) * (0.4 + metallic * 0.65) * ao;
   }
 
+  // Diegetic Hull Scorch & Fracture Ember Glow when severely damaged
+  if (uDamageFrac > 0.01) {
+    float scorch = smoothstep(0.35, 0.85, sin(vUv.x * 48.0 + vUv.y * 37.0) * 0.5 + 0.5);
+    lit = mix(lit, lit * vec3(0.45, 0.34, 0.26), uDamageFrac * scorch * 0.55);
+    float crackPulse = 0.5 + 0.5 * sin(uTime * 7.0);
+    lit += vec3(1.0, 0.32, 0.06) * uDamageFrac * pow(scorch, 4.0) * (0.4 + 0.4 * crackPulse);
+  }
+
   if (uBoostGlow > 0.01) {
     float pulse = 0.5 + 0.5 * sin(uTime * 8.5);
     lit += vec3(0.98, 0.60, 0.14) * uBoostGlow * (0.18 + 0.20 * pulse);
@@ -267,6 +302,70 @@ void main() {
 }
 `;
 
+// v3.0 Unified WebGL2 GPU Instanced VFX Shader (renders 220+ flipbook particles & sparks in 1 draw call!)
+const VFX_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aInstPosSizeRot; // x, y, size, rot
+layout(location = 2) in vec4 aInstMeta;       // frame, row, alpha, kind (0=flipbook, 1=spark, 2=heat)
+
+uniform vec2 uViewport;
+uniform float uCamZoom;
+uniform vec2 uCamOffset;
+
+out vec2 vCellUv;
+out vec2 vLocal;
+out float vAlpha;
+out float vKind;
+
+void main() {
+  float c = cos(aInstPosSizeRot.w);
+  float s = sin(aInstPosSizeRot.w);
+  vec2 scaled = aCorner * aInstPosSizeRot.z;
+  vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
+  vec2 worldPos = aInstPosSizeRot.xy + rotated;
+
+  vec2 centered = (worldPos - uViewport * 0.5) * uCamZoom + uViewport * 0.5 + uCamOffset;
+  vec2 ndc = (centered / uViewport) * 2.0 - 1.0;
+  ndc.y = -ndc.y;
+  gl_Position = vec4(ndc, 0.0, 1.0);
+
+  vec2 t = aCorner + 0.5;
+  vLocal = aCorner * 2.0;
+  vCellUv = vec2((aInstMeta.x + t.x) * 0.25, (aInstMeta.y + t.y) * 0.25);
+  vAlpha = aInstMeta.z;
+  vKind = aInstMeta.w;
+}
+`;
+
+const VFX_FS = `#version 300 es
+precision highp float;
+in vec2 vCellUv;
+in vec2 vLocal;
+in float vAlpha;
+in float vKind;
+out vec4 outColor;
+
+uniform sampler2D uVfxAtlas;
+
+void main() {
+  if (vKind < 0.5) {
+    vec4 tex = texture(uVfxAtlas, vCellUv);
+    float a = tex.a * vAlpha;
+    if (a < 0.02) discard;
+    outColor = vec4(tex.rgb, a);
+  } else {
+    float r = length(vLocal);
+    if (r > 1.0) discard;
+    float glow = pow(1.0 - r, 1.8);
+    vec3 col = vKind > 1.5 ? vec3(1.0, 0.58, 0.20) : vec3(1.0, 0.88, 0.48);
+    outColor = vec4(col, glow * vAlpha);
+  }
+}
+`;
+
+const MAX_VFX_INSTANCES = 260;
+
 export class WebGLConvoyRenderer {
   private glCanvas: HTMLCanvasElement;
   private fxCanvas: HTMLCanvasElement;
@@ -275,21 +374,37 @@ export class WebGLConvoyRenderer {
 
   private terrainProg: WebGLProgram | null = null;
   private spriteProg: WebGLProgram | null = null;
+  private vfxProg: WebGLProgram | null = null;
   private quadVao: WebGLVertexArrayObject | null = null;
+  private vfxVao: WebGLVertexArrayObject | null = null;
+  private vfxInstBuf: WebGLBuffer | null = null;
+  private vfxInstData = new Float32Array(MAX_VFX_INSTANCES * 8);
 
   private texAlbedo: WebGLTexture | null = null;
   private texNormal: WebGLTexture | null = null;
   private texAO: WebGLTexture | null = null;
   private texMask: WebGLTexture | null = null;
+  private texVfx: WebGLTexture | null = null;
   private fallbackAlbedoImg: HTMLImageElement | null = null;
   private vfxFlipbookImg: HTMLImageElement | null = null;
 
   private atlas: AtlasMeta | null = null;
   private ready = false;
   private dpr = 1;
+  private maxDprCap = 2.0;
+  private lastCssW = 412;
+  private lastCssH = 800;
+
+  // Dynamic camera juice & adaptive thermal/FPS monitoring
+  private smoothZoom = 1.0;
+  private smoothLeanX = 0;
+  private frameAvgMs = 16.6;
+  private qualityCheckFrames = 0;
+  qualityTier: 'HIGH' | 'BALANCED' | 'ECO' = 'HIGH';
 
   private tLoc: Record<string, WebGLUniformLocation | null> = {};
   private sLoc: Record<string, WebGLUniformLocation | null> = {};
+  private vLoc: Record<string, WebGLUniformLocation | null> = {};
 
   dragFromIndex: number | null = null;
   dragHoverIndex: number | null = null;
@@ -342,37 +457,61 @@ export class WebGLConvoyRenderer {
     try {
       this.terrainProg = this.linkProgram(gl, TERRAIN_VS, TERRAIN_FS);
       this.spriteProg = this.linkProgram(gl, SPRITE_VS, SPRITE_FS);
+      this.vfxProg = this.linkProgram(gl, VFX_VS, VFX_FS);
 
       for (const name of [
         'uTime', 'uScroll', 'uDarkMode', 'uWindAngle', 'uBiomeIdx',
-        'uSandLight', 'uSandShadow', 'uConvoyCenter',
+        'uCamZoom', 'uCamShift', 'uSandLight', 'uSandShadow', 'uConvoyCenter',
       ]) {
         this.tLoc[name] = gl.getUniformLocation(this.terrainProg, name);
       }
       for (const name of [
         'uViewport', 'uPos', 'uSize', 'uAngle', 'uUvRect',
         'uAlbedo', 'uNormal', 'uAO', 'uMask',
-        'uDarkMode', 'uHitFlash', 'uBoostGlow', 'uIsShadow', 'uTime',
+        'uDarkMode', 'uHitFlash', 'uBoostGlow', 'uIsShadow',
+        'uDamageFrac', 'uTime', 'uSailFlutter', 'uCamZoom', 'uCamOffset',
       ]) {
         this.sLoc[name] = gl.getUniformLocation(this.spriteProg, name);
       }
+      for (const name of ['uViewport', 'uCamZoom', 'uCamOffset', 'uVfxAtlas']) {
+        this.vLoc[name] = gl.getUniformLocation(this.vfxProg, name);
+      }
 
+      const quadVerts = new Float32Array([
+        -0.5, -0.5, 0.5, -0.5, -0.5, 0.5,
+        -0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+      ]);
+
+      // Standard Sprite VAO
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
       const buf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        new Float32Array([
-          -0.5, -0.5, 0.5, -0.5, -0.5, 0.5,
-          -0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
-        ]),
-        gl.STATIC_DRAW,
-      );
+      gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.bindVertexArray(null);
       this.quadVao = vao;
+
+      // Unified Instanced VFX VAO (single drawArraysInstanced call for all 220+ particles!)
+      const vVao = gl.createVertexArray();
+      gl.bindVertexArray(vVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      const instBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, this.vfxInstData.byteLength, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribDivisor(1, 1);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+      gl.vertexAttribDivisor(2, 1);
+      gl.bindVertexArray(null);
+      this.vfxVao = vVao;
+      this.vfxInstBuf = instBuf;
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -405,12 +544,13 @@ export class WebGLConvoyRenderer {
 
   async loadAssets(): Promise<void> {
     if (this.ready) return;
+    // Load WebP-compressed 2048x2048 PBR Atlases (56% smaller APK, instant GPU upload!)
     const [atlasResp, albedoImg, normalImg, aoImg, maskImg, vfxImg] = await Promise.all([
       fetch('./sprites/convoy_atlas.json').then((r) => r.json() as Promise<AtlasMeta>),
-      this.loadImage('./sprites/convoy_albedo.png'),
-      this.loadImage('./sprites/convoy_normal.png'),
-      this.loadImage('./sprites/convoy_ao.png'),
-      this.loadImage('./sprites/convoy_mask.png'),
+      this.loadImage('./sprites/convoy_albedo.webp'),
+      this.loadImage('./sprites/convoy_normal.webp'),
+      this.loadImage('./sprites/convoy_ao.webp'),
+      this.loadImage('./sprites/convoy_mask.webp'),
       this.loadImage('./art/vfx_flipbook.webp'),
     ]);
     this.atlas = atlasResp;
@@ -422,12 +562,36 @@ export class WebGLConvoyRenderer {
       this.texNormal = this.createTexture(this.gl, normalImg);
       this.texAO = this.createTexture(this.gl, aoImg);
       this.texMask = this.createTexture(this.gl, maskImg);
+      this.texVfx = this.createTexture(this.gl, vfxImg);
     }
     this.ready = true;
   }
 
+  /** Applies Android hardware thermal throttling cap cleanly before frames drop. */
+  setThermalQualityCap(tier: 'HIGH' | 'BALANCED' | 'ECO'): void {
+    this.qualityTier = tier;
+    this.maxDprCap = tier === 'ECO' ? 1.15 : tier === 'BALANCED' ? 1.5 : 2.0;
+    this.resize(this.lastCssW, this.lastCssH);
+  }
+
+  /** Rolling FPS monitor that automatically steps DPR down if sustained frame times exceed 24ms. */
+  recordFrameDuration(frameMs: number): void {
+    this.frameAvgMs = this.frameAvgMs * 0.94 + Math.min(60, frameMs) * 0.06;
+    this.qualityCheckFrames += 1;
+    if (this.qualityCheckFrames >= 90) {
+      this.qualityCheckFrames = 0;
+      if (this.frameAvgMs > 24 && this.qualityTier === 'HIGH') {
+        this.setThermalQualityCap('BALANCED');
+      } else if (this.frameAvgMs > 30 && this.qualityTier === 'BALANCED') {
+        this.setThermalQualityCap('ECO');
+      }
+    }
+  }
+
   resize(cssWidth: number, cssHeight: number): void {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.lastCssW = cssWidth;
+    this.lastCssH = cssHeight;
+    this.dpr = Math.min(this.maxDprCap, window.devicePixelRatio || 1);
     const pw = Math.max(1, Math.round(cssWidth * this.dpr));
     const ph = Math.max(1, Math.round(cssHeight * this.dpr));
     if (this.glCanvas.width !== pw || this.glCanvas.height !== ph) {
@@ -453,20 +617,27 @@ export class WebGLConvoyRenderer {
     const biome = BIOMES[run.biomeIndex % BIOMES.length];
     const loco = LOCOMOTIVE_BY_ID[run.locomotiveId];
 
-    let shakeX = 0;
+    // 3D Camera Micro-Zoom (1.045x during 0.25x Slow-Mo or heavy shake) + Lane Swerve Lean!
+    const targetZoom = snap.tacticalSlowMo ? 1.048 : snap.shakeTimer > 0.12 ? 1.028 : 1.0;
+    this.smoothZoom += (targetZoom - this.smoothZoom) * 0.14;
+    const targetLean = -snap.locoTilt * 18;
+    this.smoothLeanX += (targetLean - this.smoothLeanX) * 0.12;
+
+    let shakeX = this.smoothLeanX;
     let shakeY = 0;
     if (snap.shakeTimer > 0) {
-      shakeX = (Math.random() - 0.5) * 2 * snap.shakeIntensity;
-      shakeY = (Math.random() - 0.5) * 2 * snap.shakeIntensity;
+      shakeX += (Math.random() - 0.5) * 2 * snap.shakeIntensity;
+      shakeY += (Math.random() - 0.5) * 2 * snap.shakeIntensity;
     }
 
+    const useGlInstancedVfx = !!(this.gl && this.vfxProg && this.vfxVao && this.texVfx);
     if (this.gl && this.terrainProg && this.spriteProg && this.quadVao) {
-      this.renderWebGL(snap, run, biome, loco?.sprite ?? 'loco_rammer', isDark, shakeX, shakeY);
+      this.renderWebGL(snap, run, biome, loco?.sprite ?? 'loco_rammer', isDark, shakeX, shakeY, useGlInstancedVfx);
     } else {
       this.renderFallback2D(snap, run, biome, loco?.sprite ?? 'loco_rammer', isDark, shakeX, shakeY);
     }
 
-    this.renderOverlay(snap, run, isDark, shakeX, shakeY);
+    this.renderOverlay(snap, run, isDark, shakeX, shakeY, useGlInstancedVfx);
   }
 
   private drawGlSprite(
@@ -478,6 +649,8 @@ export class WebGLConvoyRenderer {
     hitFlash: number,
     boostGlow: number,
     isShadow: boolean,
+    sailFlutter: number = 0,
+    damageFrac: number = 0,
   ): void {
     const gl = this.gl!;
     const rect = this.atlas!.sprites[spriteId];
@@ -489,6 +662,8 @@ export class WebGLConvoyRenderer {
     gl.uniform1f(this.sLoc.uHitFlash, hitFlash);
     gl.uniform1f(this.sLoc.uBoostGlow, boostGlow);
     gl.uniform1f(this.sLoc.uIsShadow, isShadow ? 1.0 : 0.0);
+    gl.uniform1f(this.sLoc.uSailFlutter, sailFlutter);
+    gl.uniform1f(this.sLoc.uDamageFrac, damageFrac);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
@@ -500,17 +675,20 @@ export class WebGLConvoyRenderer {
     isDark: boolean,
     shakeX: number,
     shakeY: number,
+    renderInstancedVfx: boolean,
   ): void {
     const gl = this.gl!;
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
 
-    // PASS 1: Organic Multi-Octave FBM Sculpted Dunes + Biome Flanks + Mirage Heat-Haze
+    // PASS 1: Organic Sculpted Dunes + Per-Biome Weather (Canyon Shadows / Obsidian Embers / Oasis Canals)
     gl.useProgram(this.terrainProg!);
     gl.uniform1f(this.tLoc.uTime, snap.timeElapsed);
     gl.uniform1f(this.tLoc.uScroll, snap.duneScroll);
     gl.uniform1f(this.tLoc.uDarkMode, isDark ? 1.0 : 0.0);
     gl.uniform1f(this.tLoc.uWindAngle, snap.windAngle);
     gl.uniform1f(this.tLoc.uBiomeIdx, run.biomeIndex % 4);
+    gl.uniform1f(this.tLoc.uCamZoom, this.smoothZoom);
+    gl.uniform2f(this.tLoc.uCamShift, -shakeX / WORLD_W, shakeY / WORLD_H);
     const sandLight = isDark ? biome.sandColorDark : biome.sandColorLight;
     const sandShadow = isDark ? biome.duneShadowDark : biome.duneShadowLight;
     gl.uniform3f(this.tLoc.uSandLight, sandLight[0], sandLight[1], sandLight[2]);
@@ -518,12 +696,14 @@ export class WebGLConvoyRenderer {
     gl.uniform2f(this.tLoc.uConvoyCenter, snap.locoX / WORLD_W, 1.0 - snap.locoY / WORLD_H);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // PASS 2 & 3: Grounded Drop Shadows + Sculpted 4-Map PBR 2.5D Sprites
+    // PASS 2: Grounded Drop Shadows + Animated 4-Map PBR 2.5D Sprites
     gl.useProgram(this.spriteProg!);
     gl.bindVertexArray(this.quadVao!);
     gl.uniform2f(this.sLoc.uViewport, WORLD_W, WORLD_H);
     gl.uniform1f(this.sLoc.uDarkMode, isDark ? 1.0 : 0.0);
     gl.uniform1f(this.sLoc.uTime, snap.timeElapsed);
+    gl.uniform1f(this.sLoc.uCamZoom, this.smoothZoom);
+    gl.uniform2f(this.sLoc.uCamOffset, shakeX, shakeY);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texAlbedo);
@@ -543,23 +723,34 @@ export class WebGLConvoyRenderer {
 
     const shOffX = isDark ? -7 : 10;
     const shOffY = isDark ? 8 : 11;
+    const hullRatio = snap.hullHp / Math.max(1, snap.hullMaxHp);
+    const convoyDmgFrac = hullRatio < 0.6 ? Math.min(1, (0.6 - hullRatio) / 0.45) : 0;
 
     // 1. Desert Mesas & Ruins
     for (const prop of snap.props) {
       const sz = 96 * prop.scale;
-      this.drawGlSprite(prop.sprite, prop.x + shakeX + shOffX, prop.y + shakeY + shOffY, sz, prop.rot, 0, 0, true);
-      this.drawGlSprite(prop.sprite, prop.x + shakeX, prop.y + shakeY, sz, prop.rot, 0, 0, false);
+      this.drawGlSprite(prop.sprite, prop.x + shOffX, prop.y + shOffY, sz, prop.rot, 0, 0, true);
+      this.drawGlSprite(prop.sprite, prop.x, prop.y, sz, prop.rot, 0, 0, false);
     }
 
-    // 2. Enemy Raiders & Mega-Crawler Bosses (~18% bolder diorama scale!)
+    // 2. Lane Boulders (rendered with 3D baked prop_mesa rock sprite!)
+    for (const h of snap.hazards) {
+      if (h.kind === 'boulder') {
+        this.drawGlSprite('prop_mesa', h.x + shOffX * 0.7, h.y + shOffY * 0.7, 64, h.id * 1.1, 0, 0, true);
+        this.drawGlSprite('prop_mesa', h.x, h.y, 64, h.id * 1.1, 0, 0.25, false);
+      }
+    }
+
+    // 3. Enemy Raiders & Multi-Part Mega-Crawler Bosses
     for (const e of snap.enemies) {
       const baseSz = e.isBoss ? 168 : e.isElite ? 96 : e.sprite === 'enemy_skiff' ? 74 : 88;
       const sz = baseSz * (0.4 + 0.6 * Math.min(1, e.spawnScale));
-      this.drawGlSprite(e.sprite, e.x + shakeX + shOffX, e.y + shakeY + shOffY, sz, e.angle, 0, 0, true);
-      this.drawGlSprite(e.sprite, e.x + shakeX, e.y + shakeY, sz, e.angle, e.hitFlash, e.isElite ? 0.35 : 0, false);
+      const eDmg = e.hp < e.maxHp * 0.5 ? (0.5 - e.hp / e.maxHp) * 1.8 : 0;
+      this.drawGlSprite(e.sprite, e.x + shOffX, e.y + shOffY, sz, e.angle, 0, 0, true);
+      this.drawGlSprite(e.sprite, e.x, e.y, sz, e.angle, e.hitFlash, e.isElite ? 0.35 : 0, false, 0, eDmg);
     }
 
-    // 3. Articulated Snake-Following Convoy Carriages
+    // 4. Articulated Snake-Following Convoy Carriages (with sailcloth flutter & diegetic damage!)
     for (let i = run.carriages.length - 1; i >= 0; i--) {
       const car = run.carriages[i];
       const def = CARRIAGE_BY_ID[car.defId];
@@ -567,19 +758,20 @@ export class WebGLConvoyRenderer {
       if (!def || !coord) continue;
       const stats = snap.synergy.carriages[i];
       const sway = Math.sin(snap.timeElapsed * 4.2 + i * 0.9) * 1.2;
-      const cx = coord.x + sway + shakeX;
-      const cy = coord.y + shakeY;
+      const cx = coord.x + sway;
+      const cy = coord.y;
       const boost =
-        car.overdriveTimer > 0
+        car.overdriveTimer > 0 || car.masterworkWelded
           ? 1.0
           : stats?.isPressureBoosted
             ? 0.55
             : stats?.inCoolingLoop
               ? 0.35
               : 0.0;
+      const sailFlutter = def.sprite === 'car_sail' ? 1.0 : 0.0;
 
-      this.drawGlSprite(def.sprite, cx + shOffX, cy + shOffY, 86, coord.tilt, 0, 0, true);
-      this.drawGlSprite(def.sprite, cx, cy, 86, coord.tilt, 0, boost, false);
+      this.drawGlSprite(def.sprite, cx + shOffX, cy + shOffY, 86, coord.tilt, 0, 0, true, sailFlutter);
+      this.drawGlSprite(def.sprite, cx, cy, 86, coord.tilt, 0, boost, false, sailFlutter, convoyDmgFrac);
 
       if (car.turretId) {
         const tDef = TURRET_BY_ID[car.turretId];
@@ -591,12 +783,51 @@ export class WebGLConvoyRenderer {
       }
     }
 
-    // 4. Articulated Lead Locomotive
-    const lx = snap.locoX + shakeX;
-    const ly = snap.locoY + snap.locoLungeY + shakeY;
-    const ramGlow = snap.activeBuffs.ramSurgeTimer > 0 ? 1.0 : 0.0;
-    this.drawGlSprite(locoSprite, lx + shOffX, ly + shOffY, 102, snap.locoTilt, 0, 0, true);
-    this.drawGlSprite(locoSprite, lx, ly, 102, snap.locoTilt, 0, ramGlow, false);
+    // 5. Articulated Lead Locomotive
+    const lx = snap.locoX;
+    const ly = snap.locoY + snap.locoLungeY;
+    const ramGlow = snap.activeBuffs.ramSurgeTimer > 0 || snap.overheatProgress > 0.35 ? 1.0 : 0.0;
+    const locoSail = locoSprite === 'loco_glider' ? 1.0 : 0.0;
+    this.drawGlSprite(locoSprite, lx + shOffX, ly + shOffY, 102, snap.locoTilt, 0, 0, true, locoSail);
+    this.drawGlSprite(locoSprite, lx, ly, 102, snap.locoTilt, 0, ramGlow, false, locoSail, convoyDmgFrac);
+
+    // PASS 3: Unified WebGL2 GPU Instanced VFX Particles (SINGLE drawArraysInstanced call!)
+    if (renderInstancedVfx) {
+      let count = 0;
+      for (let i = 0; i < snap.particles.length && count < MAX_VFX_INSTANCES; i++) {
+        const pt = snap.particles[i];
+        if (!pt.active) continue;
+        const t = pt.age / pt.life;
+        const alpha = pt.alpha * (1 - t);
+        if (alpha <= 0.02) continue;
+        const sz = pt.size + (pt.endSize - pt.size) * t;
+        const base = count * 8;
+        this.vfxInstData[base + 0] = pt.x;
+        this.vfxInstData[base + 1] = pt.y;
+        this.vfxInstData[base + 2] = sz;
+        this.vfxInstData[base + 3] = pt.rot;
+        this.vfxInstData[base + 4] = pt.flipbookRow >= 0 ? Math.min(3, Math.floor(t * 4)) : 0;
+        this.vfxInstData[base + 5] = Math.max(0, pt.flipbookRow);
+        this.vfxInstData[base + 6] = alpha;
+        this.vfxInstData[base + 7] = pt.flipbookRow >= 0 ? 0 : pt.kind === 'heat_trail' ? 2 : 1;
+        count++;
+      }
+
+      if (count > 0) {
+        gl.useProgram(this.vfxProg!);
+        gl.bindVertexArray(this.vfxVao!);
+        gl.uniform2f(this.vLoc.uViewport, WORLD_W, WORLD_H);
+        gl.uniform1f(this.vLoc.uCamZoom, this.smoothZoom);
+        gl.uniform2f(this.vLoc.uCamOffset, shakeX, shakeY);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.texVfx);
+        gl.uniform1i(this.vLoc.uVfxAtlas, 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vfxInstBuf!);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.vfxInstData.subarray(0, count * 8));
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+      }
+    }
 
     gl.bindVertexArray(null);
   }
@@ -643,6 +874,7 @@ export class WebGLConvoyRenderer {
     isDark: boolean,
     shakeX: number,
     shakeY: number,
+    skipCanvasParticles: boolean,
   ): void {
     const ctx = this.fxCtx;
     if (!ctx) return;
@@ -652,9 +884,11 @@ export class WebGLConvoyRenderer {
 
     ctx.save();
     ctx.scale(pw / WORLD_W, ph / WORLD_H);
-    ctx.translate(shakeX, shakeY);
+    ctx.translate(WORLD_W * 0.5 + shakeX, WORLD_H * 0.5 + shakeY);
+    ctx.scale(this.smoothZoom, this.smoothZoom);
+    ctx.translate(-WORLD_W * 0.5, -WORLD_H * 0.5);
 
-    // 0. Persistent Scorched Sand Blast Craters scrolling down the dunes
+    // 0. Persistent Scorched Sand Blast Craters
     for (const cr of snap.craters) {
       const grad = ctx.createRadialGradient(cr.x, cr.y, cr.radius * 0.15, cr.x, cr.y, cr.radius);
       grad.addColorStop(0, `rgba(26, 15, 7, ${cr.alpha})`);
@@ -666,7 +900,119 @@ export class WebGLConvoyRenderer {
       ctx.fill();
     }
 
-    // 0b. Subtle Active Lane Target Indicator ahead of Lead Locomotive
+    // 0b. Interactive Desert Lane Hazards (Slipstreams, Quicksand, Salvage Crates, Proximity Sand-Mines!)
+    for (const h of snap.hazards) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      if (h.kind === 'slipstream') {
+        ctx.strokeStyle = 'rgba(72, 232, 224, 0.82)';
+        ctx.lineWidth = 2.6;
+        for (let k = -1; k <= 1; k++) {
+          const wy = ((snap.timeElapsed * 70 + k * 16) % 44) - 22;
+          ctx.beginPath();
+          ctx.moveTo(-18, wy + 8);
+          ctx.lineTo(0, wy - 8);
+          ctx.lineTo(18, wy + 8);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(20, 92, 96, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(-28, 18, 56, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = '#B8FFFB';
+        ctx.font = '800 8.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('TAILWIND', 0, 28);
+      } else if (h.kind === 'quicksand') {
+        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, h.radius);
+        g.addColorStop(0, 'rgba(74, 46, 20, 0.72)');
+        g.addColorStop(0.65, 'rgba(128, 86, 40, 0.45)');
+        g.addColorStop(1, 'rgba(128, 86, 40, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.rotate(snap.timeElapsed * 1.4);
+        ctx.strokeStyle = 'rgba(232, 184, 114, 0.48)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (h.kind === 'salvage_crate') {
+        const glow = 0.7 + 0.3 * Math.sin(h.pulse);
+        ctx.fillStyle = `rgba(52, 214, 138, ${0.26 * glow})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#B8762C';
+        ctx.strokeStyle = '#6CF5B8';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(-13, -13, 26, 26, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#E8FFF4';
+        ctx.font = '800 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('+BRASS', 0, 24);
+      } else if (h.kind === 'sand_mine') {
+        const blink = 0.55 + 0.45 * Math.sin(h.pulse * 2.5);
+        ctx.fillStyle = '#4A2B18';
+        ctx.strokeStyle = `rgba(255, 86, 42, ${blink})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 92, 48, ${blink})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (h.kind === 'boulder') {
+        ctx.fillStyle = 'rgba(34, 16, 4, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(-24, 20, 48, 13, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FFE08A';
+        ctx.font = '800 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('RAM +B', 0, 29);
+      }
+      ctx.restore();
+    }
+
+    // 0c. Animated Rolling Caterpillar Tread Cleats + Reciprocating Boiler Pistons!
+    const cleatOff = (snap.duneScroll * 0.42) % 9;
+    const drawAnimatedTreads = (x: number, y: number, tilt: number, halfW: number, halfH: number) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+      ctx.strokeStyle = 'rgba(38, 22, 10, 0.72)';
+      ctx.lineWidth = 2.2;
+      for (const side of [-halfW, halfW]) {
+        for (let ty = -halfH + cleatOff; ty <= halfH; ty += 9) {
+          ctx.beginPath();
+          ctx.moveTo(side - 3.5, ty);
+          ctx.lineTo(side + 3.5, ty);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+    drawAnimatedTreads(snap.locoX, snap.locoY + snap.locoLungeY, snap.locoTilt, 27, 24);
+    for (const cc of snap.carriageCoords) {
+      drawAnimatedTreads(cc.x, cc.y, cc.tilt, 22, 18);
+    }
+
+    // Reciprocating brass boiler piston pulse on Lead Locomotive synced to live steam output!
+    const pistonPhase = Math.sin(snap.timeElapsed * (6 + snap.synergy.totalSteamPerSec * 0.45));
+    ctx.fillStyle = '#FFE499';
+    ctx.fillRect(snap.locoX - 18, snap.locoY + snap.locoLungeY - 4 + pistonPhase * 4, 3.5, 9);
+    ctx.fillRect(snap.locoX + 14.5, snap.locoY + snap.locoLungeY - 4 - pistonPhase * 4, 3.5, 9);
+
+    // Subtle Active Lane Target Indicator ahead of Lead Locomotive
     const targetX = LANE_XS[snap.laneIndex];
     if (Math.abs(targetX - snap.locoX) > 6) {
       ctx.strokeStyle = 'rgba(245, 198, 92, 0.45)';
@@ -747,11 +1093,18 @@ export class WebGLConvoyRenderer {
       }
     }
 
-    // 2. Carriage Drag-Reorder / Mk Upgrade Chevrons / Booster Badges
+    // 2. Carriage Drag-Reorder / Mk Chevrons / Masterwork Weld Crown / Booster Badges
     for (let i = 0; i < snap.carriageCoords.length; i++) {
       const cc = snap.carriageCoords[i];
       const car = run.carriages[i];
       const stats = snap.synergy.carriages[i];
+      if (car?.masterworkWelded) {
+        ctx.strokeStyle = 'rgba(255, 214, 92, 0.85)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.roundRect(cc.x - 32, cc.y - 25, 64, 50, 8);
+        ctx.stroke();
+      }
       if (this.dragFromIndex === i || this.dragHoverIndex === i || this.selectedOrderCarriageTarget) {
         ctx.strokeStyle =
           this.dragHoverIndex === i
@@ -779,23 +1132,48 @@ export class WebGLConvoyRenderer {
         ctx.textAlign = 'center';
         ctx.fillText(`${stats.fireRateMult.toFixed(1)}x`, cc.x + 45, cc.y - 12);
       }
-      if ((car?.upgradeLevel ?? 1) > 1) {
-        ctx.fillStyle = 'rgba(14, 62, 66, 0.92)';
+      if ((car?.upgradeLevel ?? 1) > 1 || car?.masterworkWelded) {
+        ctx.fillStyle = car?.masterworkWelded ? 'rgba(92, 48, 8, 0.94)' : 'rgba(14, 62, 66, 0.92)';
         ctx.beginPath();
-        ctx.roundRect(cc.x - 56, cc.y - 24, 28, 17, 5);
+        ctx.roundRect(cc.x - 58, cc.y - 24, 30, 17, 5);
         ctx.fill();
-        ctx.strokeStyle = '#4CE6DE';
+        ctx.strokeStyle = car?.masterworkWelded ? '#FFD45E' : '#4CE6DE';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        ctx.fillStyle = '#C6FFFB';
-        ctx.font = '800 10px monospace';
+        ctx.fillStyle = car?.masterworkWelded ? '#FFF3BF' : '#C6FFFB';
+        ctx.font = '800 9.5px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`Mk${car.upgradeLevel}`, cc.x - 42, cc.y - 12);
+        ctx.fillText(car?.masterworkWelded ? 'MW' : `Mk${car.upgradeLevel}`, cc.x - 43, cc.y - 12);
       }
     }
 
-    // 3. Telegraphed Enemy Mortar / Boss Barrage Target Rings (Dodge by Swerving Lanes!)
+    // 3. Telegraphed Enemy Mortars, Mirror-Relay Solar Beams & Shield-Plow Frontal Barriers
     for (const e of snap.enemies) {
+      if (e.frontShieldActive) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.angle);
+        ctx.strokeStyle = '#FFD478';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.radius + 7, -Math.PI * 0.82, -Math.PI * 0.18);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (e.beamTelegraphTimer && e.beamTelegraphTimer > 0) {
+        const bx = e.beamTargetX ?? snap.locoX;
+        const charge = 1 - Math.min(1, e.beamTelegraphTimer / 1.15);
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 224, 102, ${0.14 + charge * 0.25})`;
+        ctx.fillRect(bx - 22, e.y, 44, WORLD_H - e.y);
+        ctx.strokeStyle = '#FFF09E';
+        ctx.lineWidth = 2 + charge * 4;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(bx, WORLD_H);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (e.telegraphTimer > 0) {
         const p = 1 - Math.min(1, e.telegraphTimer / 1.18);
         ctx.strokeStyle = 'rgba(235, 68, 30, 0.94)';
@@ -875,29 +1253,31 @@ export class WebGLConvoyRenderer {
       ctx.restore();
     }
 
-    // 6. Pooled VFX Flipbook + Shockwaves + Muzzle Flashes + Wind Sand Streaks
-    const fb = this.vfxFlipbookImg;
-    for (let i = 0; i < snap.particles.length; i++) {
-      const pt = snap.particles[i];
-      if (!pt.active) continue;
-      const t = pt.age / pt.life;
-      const sz = pt.size + (pt.endSize - pt.size) * t;
-      const alpha = pt.alpha * (1 - t);
-      if (alpha <= 0.02) continue;
-      if (pt.flipbookRow >= 0 && fb && fb.complete) {
-        const frame = Math.min(3, Math.floor(t * 4));
-        const cell = fb.width / 4;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(pt.rot);
-        ctx.drawImage(fb, frame * cell, pt.flipbookRow * cell, cell, cell, -sz * 0.5, -sz * 0.5, sz, sz);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = pt.kind === 'heat_trail' ? `rgba(255, 148, 52, ${alpha})` : `rgba(255, 220, 126, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, sz * 0.5, 0, Math.PI * 2);
-        ctx.fill();
+    // 6. Fallback 2D Canvas Particles (only if WebGL2 Instanced VFX is inactive)
+    if (!skipCanvasParticles) {
+      const fb = this.vfxFlipbookImg;
+      for (let i = 0; i < snap.particles.length; i++) {
+        const pt = snap.particles[i];
+        if (!pt.active) continue;
+        const t = pt.age / pt.life;
+        const sz = pt.size + (pt.endSize - pt.size) * t;
+        const alpha = pt.alpha * (1 - t);
+        if (alpha <= 0.02) continue;
+        if (pt.flipbookRow >= 0 && fb && fb.complete) {
+          const frame = Math.min(3, Math.floor(t * 4));
+          const cell = fb.width / 4;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(pt.rot);
+          ctx.drawImage(fb, frame * cell, pt.flipbookRow * cell, cell, cell, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = pt.kind === 'heat_trail' ? `rgba(255, 148, 52, ${alpha})` : `rgba(255, 220, 126, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, sz * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -944,11 +1324,16 @@ export class WebGLConvoyRenderer {
     }
     ctx.restore();
 
-    // Tactical Slow-Mo Aim Vignette
+    // Tactical Slow-Mo Aim Vignette + Low-Hull Critical Diegetic Pulse
     if (snap.tacticalSlowMo) {
       ctx.strokeStyle = 'rgba(240, 186, 72, 0.55)';
       ctx.lineWidth = 10;
       ctx.strokeRect(5, 5, WORLD_W - 10, WORLD_H - 10);
+    } else if (snap.hullHp / Math.max(1, snap.hullMaxHp) < 0.32) {
+      const pulse = 0.25 + 0.25 * Math.sin(snap.timeElapsed * 7);
+      ctx.strokeStyle = `rgba(220, 48, 22, ${pulse})`;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, WORLD_W - 14, WORLD_H - 14);
     }
 
     if (snap.activeBuffs.dustScreenTimer > 0) {
@@ -957,7 +1342,7 @@ export class WebGLConvoyRenderer {
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    // 7. Enemy HP Bars
+    // 7. Enemy HP Bars, Elite Modifiers & Multi-Part Boss Weakpoint Subsystems
     for (const e of snap.enemies) {
       const bw = e.isBoss ? 156 : 52;
       const bh = e.isBoss ? 10 : 6;
@@ -973,6 +1358,17 @@ export class WebGLConvoyRenderer {
       ctx.lineWidth = 1.2;
       ctx.strokeRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
 
+      if (e.eliteModifier && !e.isBoss) {
+        ctx.fillStyle = 'rgba(42, 18, 6, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(e.x - 42, by - 15, 84, 13, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FFE08A';
+        ctx.font = '800 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(e.eliteModifier, e.x, by - 6);
+      }
+
       if (e.isBoss) {
         ctx.fillStyle = '#FFF5D8';
         ctx.font = '800 12px Georgia, serif';
@@ -982,6 +1378,23 @@ export class WebGLConvoyRenderer {
         const bossTitle = `${e.name.toUpperCase()} · P${e.bossPhase}`;
         ctx.strokeText(bossTitle, e.x, by - 6);
         ctx.fillText(bossTitle, e.x, by - 6);
+
+        // Multi-Part Boss Weakpoint Mini-Gauges (Left Mortar Pod & Right Armor Plow!)
+        if (e.subsystems) {
+          const drawSubBar = (sx: number, sy: number, label: string, hp: number, maxHp: number) => {
+            if (hp <= 0) return;
+            ctx.fillStyle = 'rgba(24, 12, 6, 0.9)';
+            ctx.fillRect(sx - 24, sy - 4, 48, 8);
+            ctx.fillStyle = '#FFB636';
+            ctx.fillRect(sx - 23, sy - 3, 46 * (hp / maxHp), 6);
+            ctx.fillStyle = '#FFF6D8';
+            ctx.font = '800 8px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, sx, sy - 6);
+          };
+          drawSubBar(e.x - 54, e.y + 38, 'MORTAR POD', e.subsystems.leftPodHp, e.subsystems.leftPodMaxHp);
+          drawSubBar(e.x + 54, e.y + 38, 'ARMOR PLOW', e.subsystems.rightPlowHp, e.subsystems.rightPlowMaxHp);
+        }
       }
     }
 

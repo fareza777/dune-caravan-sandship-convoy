@@ -41,6 +41,35 @@ const SFX_FILES: Record<FoleySfxId, string> = {
   focus_lock: './audio/sfx_focus_lock.ogg',
 };
 
+export type RadioVoId =
+  | 'combat_start'
+  | 'boss_incoming'
+  | 'loop_locked'
+  | 'ult_ready'
+  | 'overheat_vent'
+  | 'dodged'
+  | 'pod_destroyed'
+  | 'hull_low'
+  | 'victory'
+  | 'boulder_ram'
+  | 'slipstream'
+  | 'stance';
+
+const RADIO_VO_FILES: Record<RadioVoId, string> = {
+  combat_start: './audio/vo_radio_combat_start.ogg',
+  boss_incoming: './audio/vo_radio_boss_incoming.ogg',
+  loop_locked: './audio/vo_radio_loop_locked.ogg',
+  ult_ready: './audio/vo_radio_ult_ready.ogg',
+  overheat_vent: './audio/vo_radio_overheat_vent.ogg',
+  dodged: './audio/vo_radio_dodged.ogg',
+  pod_destroyed: './audio/vo_radio_pod_destroyed.ogg',
+  hull_low: './audio/vo_radio_hull_low.ogg',
+  victory: './audio/vo_radio_victory.ogg',
+  boulder_ram: './audio/vo_radio_boulder_ram.ogg',
+  slipstream: './audio/vo_radio_slipstream.ogg',
+  stance: './audio/vo_radio_stance.ogg',
+};
+
 const VO_FILES: Record<1 | 2 | 3, string> = {
   1: './audio/vo_intro_1.ogg',
   2: './audio/vo_intro_2.ogg',
@@ -66,6 +95,7 @@ class FoleyAudioManager {
 
   private voAudioEl: HTMLAudioElement | null = null;
   private voDucking = false;
+  private lastRadioAt = 0;
 
   private sfxEnabled = true;
   private sfxVolume = 0.85;
@@ -170,6 +200,43 @@ class FoleyAudioManager {
     }
     this.voDucking = false;
     this.syncGains();
+  }
+
+  /** Plays a short English mechanical radio dispatch callout with anti-overlap spacing. */
+  playRadio(id: RadioVoId, urgent: boolean = false): void {
+    if (!this.sfxEnabled) return;
+    const now = performance.now();
+    if (!urgent && now - this.lastRadioAt < 3200) return;
+    this.lastRadioAt = now;
+
+    // Lazy decode & play through Web Audio bus if available, else HTMLAudioElement
+    const cacheKey = `radio_${id}`;
+    if (this.ctx && this.sfxBus) {
+      const existing = this.buffers.get(cacheKey);
+      if (existing) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = existing;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.92;
+        src.connect(g).connect(this.sfxBus);
+        src.start();
+        return;
+      }
+      void fetch(RADIO_VO_FILES[id])
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+        .then((buf) => {
+          if (!buf || !this.ctx || !this.sfxBus) return;
+          this.buffers.set(cacheKey, buf);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          const g = this.ctx.createGain();
+          g.gain.value = 0.92;
+          src.connect(g).connect(this.sfxBus);
+          src.start();
+        })
+        .catch(() => {});
+    }
   }
 
   private syncGains(): void {

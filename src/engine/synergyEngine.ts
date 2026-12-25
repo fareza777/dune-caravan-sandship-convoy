@@ -189,22 +189,29 @@ export function evaluateConvoySynergies(run: ActiveRunState): ConvoySynergySnaps
     [0, 0.2, 0.45, 0.8][condTier] +
     (loco.id === 'loco_solar' ? 0.35 : 0);
 
-  // Per-carriage positional link computation (scaled by Carriage Forge Mk I / II / III!)
+  // Per-carriage positional link computation (scaled by Forge Mk I/II/III + Masterwork Weld Fusion!)
   const n = run.carriages.length;
   const carriageStats: CarriageComputedStats[] = run.carriages.map((car, idx) => {
     const def = CARRIAGE_BY_ID[car.defId];
     const mk = Math.max(1, car.upgradeLevel ?? 1);
-    const mkScale = mk === 3 ? 1.55 : mk === 2 ? 1.25 : 1.0;
+    const weld = car.masterworkWelded ? 1.35 : 1.0;
+    const mkScale = (mk === 3 ? 1.55 : mk === 2 ? 1.25 : 1.0) * weld;
     return {
       index: idx,
-      fireRateMult: (1 + globalFireRateBonus + (def?.id === 'car_18' ? 0.25 : 0)) * (mk === 3 ? 1.24 : mk === 2 ? 1.12 : 1.0),
+      fireRateMult:
+        (1 + globalFireRateBonus + (def?.id === 'car_18' ? 0.25 : 0)) *
+        (mk === 3 ? 1.24 : mk === 2 ? 1.12 : 1.0) *
+        (car.masterworkWelded ? 1.25 : 1.0),
       damageMult: (1 + globalDamageBonus) * mkScale,
-      armorTotal: Math.round((def?.armor ?? 8) * mkScale) + globalArmorBonus,
-      steamContribution: Math.round((def?.steamGen ?? 0) * mkScale),
+      armorTotal:
+        Math.round((def?.armor ?? 8) * mkScale) +
+        globalArmorBonus +
+        (car.masterworkWelded ? 12 : 0),
+      steamContribution: Math.round((def?.steamGen ?? 0) * mkScale) + (car.masterworkWelded ? 3 : 0),
       waterContribution: Math.round((def?.waterGen ?? 0) * mkScale),
       inCoolingLoop: false,
       isPressureBoosted: false,
-      hoseCharge: 0.4,
+      hoseCharge: car.masterworkWelded ? 0.85 : 0.4,
     };
   });
 

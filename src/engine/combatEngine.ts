@@ -1,4 +1,4 @@
-import type { FoleySfxId } from '../audio/foleyAudio';
+import type { FoleySfxId, RadioVoId } from '../audio/foleyAudio';
 import {
   BIOMES,
   LOCOMOTIVE_BY_ID,
@@ -8,9 +8,13 @@ import {
 } from '../data/catalog';
 import type {
   ActiveRunState,
+  ConvoyStance,
   ConvoySynergySnapshot,
   DrydockWorkshopLevels,
+  EliteModifier,
+  EnemyArchetype,
   EnemySpriteId,
+  LaneHazardKind,
   MapNode,
   OrderDef,
 } from '../data/types';
@@ -25,13 +29,38 @@ export const LANE_XS: Record<-1 | 0 | 1, number> = {
   [1]: 318,
 };
 
+export interface BossSubsystems {
+  leftPodHp: number;
+  leftPodMaxHp: number;
+  rightPlowHp: number;
+  rightPlowMaxHp: number;
+}
+
+export interface LaneHazard {
+  id: number;
+  kind: LaneHazardKind;
+  lane: -1 | 0 | 1;
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  triggered: boolean;
+  pulse: number;
+}
+
 export interface EnemyUnit {
   id: number;
   sprite: EnemySpriteId;
+  archetype: EnemyArchetype;
+  eliteModifier?: EliteModifier;
   name: string;
   isBoss: boolean;
   isElite: boolean;
   bossPhase: 1 | 2 | 3;
+  subsystems?: BossSubsystems;
+  frontShieldActive?: boolean;
+  beamTelegraphTimer?: number;
+  beamTargetX?: number;
   x: number;
   y: number;
   vx: number;
@@ -138,11 +167,16 @@ export interface FloatingCallout {
 
 export interface CombatCallbacks {
   onSfx?: (id: FoleySfxId, volume?: number, pan?: number) => void;
+  onRadio?: (id: RadioVoId, urgent?: boolean) => void;
   onHaptic?: (style: 'light' | 'medium' | 'heavy') => void;
   onCoolingLoopTriggered?: () => void;
   onOrderPlayed?: () => void;
   onRamKill?: () => void;
   onCarriageReordered?: () => void;
+  onBoulderRam?: () => void;
+  onMortarDodged?: () => void;
+  onBossPodDestroyed?: () => void;
+  onOverheatVent?: () => void;
 }
 
 export interface CarriagePose {
@@ -171,6 +205,7 @@ export interface CombatSnapshot {
   focusY: number;
   focusActive: boolean;
   laneIndex: -1 | 0 | 1;
+  stance: ConvoyStance;
   locoX: number;
   locoY: number;
   locoTilt: number;
@@ -178,6 +213,9 @@ export interface CombatSnapshot {
   carriageCoords: CarriagePose[];
   ultimateCharge: number; // 0..100
   ultimateName: string;
+  overheatProgress: number; // 0..1 towards auto Steam Vent Blast!
+  slipstreamTimer: number;
+  bossIntroTimer: number;
   speedMultiplier: 1 | 1.5;
   tacticalSlowMo: boolean;
   handOrderIds: string[];
@@ -194,6 +232,7 @@ export interface CombatSnapshot {
   };
   synergy: ConvoySynergySnapshot;
   enemies: EnemyUnit[];
+  hazards: LaneHazard[];
   projectiles: Projectile[];
   particles: VfxParticle[];
   shockwaves: ShockwaveRing[];
@@ -246,8 +285,9 @@ export class CombatEngine {
   focusY = 145;
   focusActive = false;
 
-  // Articulated 3-lane Convoy Steering & Snake-Follow Physics!
+  // Articulated 3-lane Convoy Steering, Formation Stance & Snake-Follow Physics!
   laneIndex: -1 | 0 | 1 = 0;
+  stance: ConvoyStance = 'tight';
   locoX = LANE_XS[0];
   locoY = 256;
   locoTilt = 0;
@@ -257,14 +297,22 @@ export class CombatEngine {
   private visualYByUid = new Map<string, number>();
   private visualXByUid = new Map<string, number>();
 
-  // Locomotive Signature Throttle Ultimate & Battle Speed Controls
+  // Locomotive Signature Throttle Ultimate, Overheat Risk-Reward & Battle Speed Controls
   ultimateCharge = 25;
   readonly ultimateName: string;
+  overheatTimer = 0;
+  slipstreamTimer = 0;
+  bossIntroTimer = 0;
   speedMultiplier: 1 | 1.5 = 1;
   tacticalSlowMo = false;
+  private ultRadioFired = false;
+  private lowHullRadioFired = false;
+  private hazardSpawnTimer = 2.6;
+  private damageSmokeAccum = 0;
 
   synergy: ConvoySynergySnapshot;
   enemies: EnemyUnit[] = [];
+  hazards: LaneHazard[] = [];
   projectiles: Projectile[] = [];
   particles: VfxParticle[] = [];
   shockwaves: ShockwaveRing[] = [];
@@ -397,6 +445,16 @@ export class CombatEngine {
       car.turretAngle = 0;
     }
 
+    if (this.isBossFight) {
+      this.bossIntroTimer = 2.2;
+      this.callbacks.onRadio?.('boss_incoming', true);
+    } else {
+      this.callbacks.onRadio?.('combat_start', false);
+    }
+
+    // Seed an opening interactive desert lane hazard so 3-lane tactics shine immediately!
+    this.spawnLaneHazard(this.rng.next() < 0.5 ? 'boulder' : 'slipstream', this.rng.pick([-1, 1] as const), 76);
+
     this.spawnNextWave();
   }
 
@@ -429,10 +487,45 @@ export class CombatEngine {
     return this.speedMultiplier;
   }
 
+  /** Cycle 1-Tap Mechanical Formation Stance: Tight Draft -> Broadside S-Curve -> Wedge Ram */
+  cycleStance(): ConvoyStance {
+    const order: ConvoyStance[] = ['tight', 'broadside', 'wedge'];
+    const idx = order.indexOf(this.stance);
+    this.stance = order[(idx + 1) % order.length];
+    const label =
+      this.stance === 'tight'
+        ? 'TIGHT DRAFT (+ARMOR)'
+        : this.stance === 'broadside'
+          ? 'BROADSIDE (+22% ROF)'
+          : 'WEDGE RAM (+35% RAM)';
+    this.addCallout(this.locoX, this.locoY - 34, label, '#FFD87A', 1.12);
+    this.addShockwave(this.locoX, this.locoY + 18, 56, '#E8AD44');
+    this.callbacks.onSfx?.('coupling_clang', 0.72, 0);
+    this.callbacks.onRadio?.('stance', false);
+    this.callbacks.onHaptic?.('light');
+    return this.stance;
+  }
+
+  private spawnLaneHazard(kind: LaneHazardKind, lane: -1 | 0 | 1, y: number = -54): void {
+    this.hazards.push({
+      id: this.nextEntityId++,
+      kind,
+      lane,
+      x: LANE_XS[lane],
+      y,
+      radius: kind === 'quicksand' ? 40 : kind === 'slipstream' ? 34 : kind === 'sand_mine' ? 22 : 28,
+      hp: kind === 'boulder' ? 40 : 1,
+      triggered: false,
+      pulse: this.rng.next() * Math.PI * 2,
+    });
+    if (this.hazards.length > 10) this.hazards.shift();
+  }
+
   /** Pull the Lead Locomotive's Signature Throttle Ultimate Lever at 100% Charge! */
   triggerLocomotiveUltimate(): boolean {
     if (this.status !== 'active' || this.ultimateCharge < 100) return false;
     this.ultimateCharge = 0;
+    this.ultRadioFired = false;
     const locoId = this.run.locomotiveId;
     this.hitstopTimer = 0.04;
     this.shakeTimer = 0.36;
@@ -554,6 +647,7 @@ export class CombatEngine {
     if (this.synergy.coolingLoopCount > 0 && !this.loopAchNotified) {
       this.loopAchNotified = true;
       this.callbacks.onCoolingLoopTriggered?.();
+      this.callbacks.onRadio?.('loop_locked', false);
     }
     return true;
   }
@@ -863,15 +957,21 @@ export class CombatEngine {
     }
 
     this.timeElapsed += dt;
+    if (this.bossIntroTimer > 0) this.bossIntroTimer = Math.max(0, this.bossIntroTimer - rawDt);
+    if (this.slipstreamTimer > 0) this.slipstreamTimer = Math.max(0, this.slipstreamTimer - dt);
     this.windAngle = -0.35 + Math.sin(this.timeElapsed * 0.45) * 0.28;
 
-    // Articulated Lead Locomotive Steering + Snake-Trailer Carriage Following!
-    const coalMult = this.run.coal < 25 ? 0.8 : 1.0;
+    // Articulated Lead Locomotive Steering + Formation Stance Sway + Snake-Trailer Carriage Following!
+    const coalMult = this.run.coal < 25 ? (this.stance === 'tight' ? 0.92 : 0.8) : 1.0;
+    const inQuicksand = this.hazards.some(
+      (h) => h.kind === 'quicksand' && Math.hypot(h.x - this.locoX, h.y - this.locoY) < h.radius + 22,
+    );
+    const steerRate = (this.stance === 'wedge' ? 10.2 : 8.2) * coalMult * (inQuicksand ? 0.62 : 1.0);
     const targetLocoX = LANE_XS[this.laneIndex];
     const prevLocoX = this.locoX;
-    this.locoX += (targetLocoX - this.locoX) * Math.min(1, dt * 8.2 * coalMult);
+    this.locoX += (targetLocoX - this.locoX) * Math.min(1, dt * steerRate);
     const locoVx = (this.locoX - prevLocoX) / Math.max(0.004, dt);
-    this.locoTilt = Math.max(-0.22, Math.min(0.22, locoVx * 0.00085));
+    this.locoTilt = Math.max(-0.24, Math.min(0.24, locoVx * 0.0009));
 
     let leaderX = this.locoX;
     for (let i = 0; i < this.run.carriages.length; i++) {
@@ -880,9 +980,11 @@ export class CombatEngine {
       const curY = this.visualYByUid.get(car.uid) ?? targetY;
       const nextY = curY + (targetY - curY) * Math.min(1, dt * 14);
       const curX = this.visualXByUid.get(car.uid) ?? leaderX;
-      // Each carriage follows the carriage directly ahead like an articulated sand-train!
-      const nextX = curX + (leaderX - curX) * Math.min(1, dt * 9.5);
-      const tilt = Math.max(-0.2, Math.min(0.2, (leaderX - nextX) * 0.0065));
+      // Broadside S-Curve stance gently fans cars out for wider firing lanes!
+      const sCurveOffset = this.stance === 'broadside' ? (i % 2 === 0 ? -14 : 14) : 0;
+      const desiredX = Math.max(66, Math.min(WORLD_W - 66, leaderX + sCurveOffset));
+      const nextX = curX + (desiredX - curX) * Math.min(1, dt * 9.5);
+      const tilt = Math.max(-0.22, Math.min(0.22, (desiredX - nextX) * 0.0065));
       this.visualYByUid.set(car.uid, nextY);
       this.visualXByUid.set(car.uid, nextX);
       this.carriageCoords[i] = { x: nextX, y: nextY, tilt };
@@ -890,11 +992,18 @@ export class CombatEngine {
     }
 
     const speedBoost =
-      (1 + (this.sailTackTimer > 0 ? this.sailTackSpeedBonus : 0) + (this.ramSurgeTimer > 0 ? 0.35 : 0)) *
-      coalMult;
+      (1 +
+        (this.sailTackTimer > 0 ? this.sailTackSpeedBonus : 0) +
+        (this.ramSurgeTimer > 0 ? 0.35 : 0) +
+        (this.slipstreamTimer > 0 ? 0.25 : 0)) *
+      coalMult *
+      (inQuicksand ? 0.72 : 1.0);
     const scrollRate = this.synergy.totalSpeed * 2.25 * speedBoost;
     this.duneScroll += scrollRate * dt;
     this.locoLungeY *= Math.pow(0.03, dt);
+
+    // Update & Spawn Interactive Desert Lane Hazards!
+    this.updateLaneHazards(dt, scrollRate);
 
     // Scroll persistent scorched craters & desert props down the dunes
     for (let i = this.craters.length - 1; i >= 0; i--) {
@@ -921,7 +1030,7 @@ export class CombatEngine {
     if (this.sailTackTimer > 0) this.sailTackTimer = Math.max(0, this.sailTackTimer - dt);
     if (this.focusSalvoTimer > 0) this.focusSalvoTimer = Math.max(0, this.focusSalvoTimer - dt);
 
-    // Passive Steam, Water & Ultimate Throttle Charge
+    // Passive Steam, Water, Overheat Auto-Vent Weapon & Ultimate Throttle Charge
     const boilerBonus = 1 + this.workshop.boilerTuning * 0.08;
     const steamRate =
       this.synergy.totalSteamPerSec *
@@ -931,6 +1040,57 @@ export class CombatEngine {
     this.steam = Math.min(this.maxSteam, this.steam + steamRate * dt);
     this.run.water = Math.min(this.run.maxWater, this.run.water + this.synergy.totalWaterPerSec * dt);
     this.ultimateCharge = Math.min(100, this.ultimateCharge + dt * 2.8);
+
+    if (this.ultimateCharge >= 100 && !this.ultRadioFired) {
+      this.ultRadioFired = true;
+      this.callbacks.onRadio?.('ult_ready', false);
+    }
+
+    // Real-Time Boiler Overpressure Venting: holding 100% Steam for 2.6s blasts scalding AoE steam!
+    if (this.steam >= 99) {
+      this.overheatTimer += dt;
+      if (this.overheatTimer >= 2.6) {
+        this.overheatTimer = 0;
+        this.steam = Math.max(0, this.steam - 28);
+        const ventDmg = Math.round(74 * boilerBonus);
+        this.emitBurst('steam', this.locoX, this.locoY + 30, 18, 118);
+        this.addShockwave(this.locoX, this.locoY + 30, 175, '#FFCC66');
+        this.addCallout(this.locoX, this.locoY - 38, 'STEAM VENT BLAST!', '#FFE08A', 1.25);
+        this.callbacks.onSfx?.('valve_hiss', 1.0, 0);
+        this.callbacks.onRadio?.('overheat_vent', false);
+        this.callbacks.onOverheatVent?.();
+        for (const e of [...this.enemies]) {
+          if (Math.hypot(e.x - this.locoX, e.y - (this.locoY + 40)) < 210) {
+            if (e.frontShieldActive) e.frontShieldActive = false;
+            this.damageEnemy(e, ventDmg, 12, false);
+          }
+        }
+      }
+    } else {
+      this.overheatTimer = Math.max(0, this.overheatTimer - dt * 1.6);
+    }
+
+    // Diegetic Hull Damage Smoke & Sparks below 60% / 30% Hull
+    const hullRatio = this.run.hullHp / Math.max(1, this.run.hullMaxHp);
+    if (hullRatio < 0.3 && !this.lowHullRadioFired) {
+      this.lowHullRadioFired = true;
+      this.callbacks.onRadio?.('hull_low', true);
+    }
+    if (hullRatio < 0.6) {
+      this.damageSmokeAccum += dt;
+      const interval = hullRatio < 0.3 ? 0.14 : 0.34;
+      if (this.damageSmokeAccum >= interval) {
+        this.damageSmokeAccum = 0;
+        const c = this.carriageCoords[this.rng.int(0, Math.max(0, this.carriageCoords.length - 1))] ?? {
+          x: this.locoX,
+          y: this.locoY,
+        };
+        this.spawnParticle('explosion', c.x + (this.rng.next() - 0.5) * 18, c.y, Math.cos(this.windAngle) * 28, 36, 12, 34, hullRatio < 0.3 ? 0.58 : 0.34, 0.65, 1);
+        if (hullRatio < 0.35) {
+          this.spawnParticle('spark', c.x, c.y, (this.rng.next() - 0.5) * 60, -25, 5, 2, 0.9, 0.35, -1);
+        }
+      }
+    }
 
     // Passive hull repair
     let hullRegen = 0;
@@ -995,7 +1155,92 @@ export class CombatEngine {
         this.status = 'victory';
         if (this.isBossFight) this.bossDefeated = true;
         this.callbacks.onSfx?.('victory_purge', 0.95, 0);
+        this.callbacks.onRadio?.('victory', false);
         this.callbacks.onHaptic?.('medium');
+      }
+    }
+  }
+
+  private updateLaneHazards(dt: number, scrollRate: number): void {
+    this.hazardSpawnTimer -= dt;
+    if (this.hazardSpawnTimer <= 0 && this.hazards.length < 5) {
+      this.hazardSpawnTimer = 4.4 + this.rng.next() * 2.8;
+      const lane = this.rng.pick([-1, 0, 1] as const);
+      const kind = this.rng.pick(['boulder', 'slipstream', 'quicksand', 'boulder'] as const);
+      this.spawnLaneHazard(kind, lane, -56);
+    }
+
+    const craneBonus = 1 + this.workshop.salvageCranes * 0.08;
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.y += scrollRate * dt * (h.kind === 'slipstream' ? 1.15 : 0.92);
+      h.pulse += dt * 4.2;
+
+      if (!h.triggered) {
+        const distProw = Math.hypot(h.x - this.locoX, h.y - (this.locoY - 6));
+        if (distProw < h.radius + 32) {
+          if (h.kind === 'boulder') {
+            h.triggered = true;
+            const bonus = Math.round(18 * this.synergy.salvageMult * craneBonus);
+            this.brassEarned += bonus;
+            this.run.tradeBrass += bonus;
+            this.run.bouldersRammed = (this.run.bouldersRammed ?? 0) + 1;
+            this.hitstopTimer = 0.04;
+            this.shakeTimer = 0.2;
+            this.shakeIntensity = 6.5;
+            this.locoLungeY = -16;
+            this.emitBurst('sand', h.x, h.y, 14, 78);
+            this.emitBurst('spark', h.x, h.y, 8, 54);
+            this.addCrater(h.x, h.y, 26);
+            this.addShockwave(h.x, h.y, 84, '#E8AD44');
+            this.addCallout(h.x, h.y - 24, `RAM-BREAK! +${bonus}B`, '#FFCF60', 1.2);
+            this.callbacks.onSfx?.('ram_impact', 0.9, this.panForX(h.x));
+            this.callbacks.onRadio?.('boulder_ram', false);
+            this.callbacks.onHaptic?.('heavy');
+            this.callbacks.onBoulderRam?.();
+            if (this.stance !== 'wedge' && this.ramSurgeTimer <= 0) {
+              this.damageConvoy(8, h.x, h.y);
+            }
+            this.hazards.splice(i, 1);
+            continue;
+          } else if (h.kind === 'slipstream') {
+            h.triggered = true;
+            this.slipstreamTimer = Math.max(this.slipstreamTimer, 4.5);
+            this.steam = Math.min(this.maxSteam, this.steam + 12);
+            this.addShockwave(h.x, h.y, 82, '#5CF0E8');
+            this.addCallout(this.locoX, this.locoY - 34, 'TAILWIND +45% ROF!', '#7BF5ED', 1.18);
+            this.callbacks.onSfx?.('valve_hiss', 0.78, this.panForX(h.x));
+            this.callbacks.onRadio?.('slipstream', false);
+            this.hazards.splice(i, 1);
+            continue;
+          } else if (h.kind === 'salvage_crate') {
+            h.triggered = true;
+            const bonus = Math.round(35 * this.synergy.salvageMult * craneBonus);
+            const heal = 28;
+            this.brassEarned += bonus;
+            this.run.tradeBrass += bonus;
+            this.run.hullHp = Math.min(this.run.hullMaxHp, this.run.hullHp + heal);
+            this.addShockwave(h.x, h.y, 76, '#52D18C');
+            this.emitBurst('spark', h.x, h.y, 10, 56);
+            this.addCallout(h.x, h.y - 24, `+${bonus}B · +${heal} HULL`, '#7AF0B0', 1.2);
+            this.callbacks.onSfx?.('repair_rivet', 0.9, this.panForX(h.x));
+            this.hazards.splice(i, 1);
+            continue;
+          } else if (h.kind === 'sand_mine') {
+            h.triggered = true;
+            this.emitBurst('explosion', h.x, h.y, 12, 72);
+            this.addCrater(h.x, h.y, 32);
+            this.addShockwave(h.x, h.y, 84, '#FF5C2C');
+            this.damageConvoy(22, h.x, h.y);
+            this.callbacks.onSfx?.('explosion_sand', 0.85, this.panForX(h.x));
+            this.hazards.splice(i, 1);
+            continue;
+          }
+        }
+      }
+
+      if (h.y > WORLD_H + 80) {
+        this.hazards.splice(i, 1);
       }
     }
   }
@@ -1076,7 +1321,9 @@ export class CombatEngine {
       const fireMult =
         stats.fireRateMult *
         (car.overdriveTimer > 0 ? 1.85 : 1.0) *
-        (this.overpressureTimer > 0 ? 1 + this.overpressureFireBonus : 1.0);
+        (this.overpressureTimer > 0 ? 1 + this.overpressureFireBonus : 1.0) *
+        (this.stance === 'broadside' ? 1.22 : 1.0) *
+        (this.slipstreamTimer > 0 ? 1.45 : 1.0);
       car.fireCooldown -= dt * fireMult;
 
       if (target && car.fireCooldown <= 0) {
@@ -1170,6 +1417,13 @@ export class CombatEngine {
     const laneX = side < 0 ? this.rng.int(64, 138) : this.rng.int(WORLD_W - 138, WORLD_W - 64);
     const laneY = sprite === 'enemy_mortar_rig' ? this.rng.int(95, 165) : this.rng.int(165, 420);
 
+    const eliteMod = isElite ? this.node.eliteModifier : undefined;
+    // Assign biome-flavored tactical enemy archetypes!
+    let archetype: EnemyArchetype = 'standard';
+    if (sprite === 'enemy_driller' && this.rng.next() < 0.36) archetype = 'shield_plow';
+    else if (sprite === 'enemy_skiff' && this.run.biomeIndex >= 1 && this.rng.next() < 0.35) archetype = 'mirror_relay';
+    else if (sprite === 'enemy_guntruck' && this.rng.next() < 0.35) archetype = 'mine_layer';
+
     const baseHp =
       sprite === 'enemy_skiff'
         ? 92
@@ -1179,21 +1433,32 @@ export class CombatEngine {
             ? 168
             : 185;
     const hp = Math.round(baseHp * diffScale * (isElite ? 1.65 : 1.0));
+    const displayName =
+      archetype === 'mine_layer'
+        ? 'Mine-Layer Crawler'
+        : archetype === 'mirror_relay'
+          ? 'Mirror-Relay Skiff'
+          : archetype === 'shield_plow'
+            ? 'Shield-Plow Escort'
+            : sprite === 'enemy_skiff'
+              ? 'Razor Sand-Skiff'
+              : sprite === 'enemy_driller'
+                ? 'Automated Sand-Driller'
+                : sprite === 'enemy_guntruck'
+                  ? 'Flank Gun-Crawler'
+                  : 'Bombard Track-Barge';
 
     this.enemies.push({
       id: this.nextEntityId++,
       sprite,
-      name:
-        sprite === 'enemy_skiff'
-          ? 'Razor Sand-Skiff'
-          : sprite === 'enemy_driller'
-            ? 'Automated Sand-Driller'
-            : sprite === 'enemy_guntruck'
-              ? 'Flank Gun-Crawler'
-              : 'Bombard Track-Barge',
+      archetype,
+      eliteModifier: eliteMod,
+      name: displayName,
       isBoss: false,
       isElite,
       bossPhase: 1,
+      frontShieldActive: archetype === 'shield_plow',
+      beamTelegraphTimer: 0,
       x: spawnX,
       y: spawnY,
       vx: 0,
@@ -1204,13 +1469,20 @@ export class CombatEngine {
       radius: isElite ? 30 : sprite === 'enemy_skiff' ? 22 : 26,
       hp,
       maxHp: hp,
-      armor: (sprite === 'enemy_skiff' ? 4 : 10) + this.run.biomeIndex * 3 + (isElite ? 6 : 0),
+      armor:
+        (sprite === 'enemy_skiff' ? 4 : 10) +
+        this.run.biomeIndex * 3 +
+        (isElite ? 6 : 0) +
+        (eliteMod === 'ARMORED HULL' ? 14 : 0),
       fireCooldown: 0.95 + delayOffset,
-      fireInterval: sprite === 'enemy_skiff' ? 1.68 : sprite === 'enemy_mortar_rig' ? 2.85 : 2.15,
+      fireInterval:
+        (sprite === 'enemy_skiff' ? 1.68 : sprite === 'enemy_mortar_rig' ? 2.85 : 2.15) *
+        (eliteMod === 'TWIN BOILER' ? 0.75 : 1.0),
       damage: Math.round(
         (sprite === 'enemy_mortar_rig' ? 24 : sprite === 'enemy_driller' ? 19 : 13) *
           diffScale *
-          (isElite ? 1.32 : 1.0),
+          (isElite ? 1.32 : 1.0) *
+          (eliteMod === 'OVERCHARGED' ? 1.28 : 1.0),
       ),
       brassReward: Math.round(
         (isElite ? 34 : sprite === 'enemy_mortar_rig' ? 22 : 15) * this.synergy.salvageMult * craneBonus,
@@ -1236,14 +1508,22 @@ export class CombatEngine {
 
     if (this.isBossFight && this.waveIndex === 1) {
       const bossHp = Math.round((880 + this.run.biomeIndex * 430) * diffScale);
+      const podHp = Math.round(bossHp * 0.24);
       this.bossPhase = 1;
       this.enemies.push({
         id: this.nextEntityId++,
         sprite: 'boss_dreadnought',
+        archetype: 'standard',
         name: this.bossName,
         isBoss: true,
         isElite: true,
         bossPhase: 1,
+        subsystems: {
+          leftPodHp: podHp,
+          leftPodMaxHp: podHp,
+          rightPlowHp: podHp,
+          rightPlowMaxHp: podHp,
+        },
         x: WORLD_W * 0.5,
         y: -78,
         vx: 0,
@@ -1342,7 +1622,10 @@ export class CombatEngine {
       const dx = e.targetX - e.x;
       const dy = e.targetY - e.y;
       const dist = Math.hypot(dx, dy);
-      const maxSpd = e.isBoss ? 56 : e.sprite === 'enemy_skiff' ? 118 : 80;
+      const inSandPit = this.hazards.some(
+        (h) => h.kind === 'quicksand' && Math.hypot(h.x - e.x, h.y - e.y) < h.radius + e.radius * 0.6,
+      );
+      const maxSpd = (e.isBoss ? 56 : e.sprite === 'enemy_skiff' ? 118 : 80) * (inSandPit ? 0.45 : 1.0);
       const slowScale = this.sandBrakeTimer > 0 ? 0.5 : 1.0;
 
       if (dist > 4) {
@@ -1358,9 +1641,11 @@ export class CombatEngine {
       const prowDist = Math.hypot(e.x - this.locoX, e.y - (this.locoY - 6));
       if (prowDist < e.radius + 36) {
         const coalScale = this.run.coal < 25 ? 0.8 : 1.0;
+        const stanceRam = this.stance === 'wedge' ? 1.35 : 1.0;
         const ramForce = Math.round(
-          this.synergy.totalRamDamage * (this.ramSurgeTimer > 0 ? this.ramSurgeMult : 1.0) * coalScale,
+          this.synergy.totalRamDamage * (this.ramSurgeTimer > 0 ? this.ramSurgeMult : 1.0) * stanceRam * coalScale,
         );
+        if (e.frontShieldActive) e.frontShieldActive = false;
         this.hitstopTimer = 0.04; // Crisp 40ms ram impact hitstop!
         this.shakeTimer = 0.25;
         this.shakeIntensity = 8;
@@ -1390,11 +1675,31 @@ export class CombatEngine {
         continue;
       }
 
+      // Mirror-Relay Solar Beam Telegraph Discharge!
+      if (e.beamTelegraphTimer && e.beamTelegraphTimer > 0) {
+        e.beamTelegraphTimer -= dt;
+        if (e.beamTelegraphTimer <= 0) {
+          const bx = e.beamTargetX ?? this.locoX;
+          this.addShockwave(bx, this.locoY, 64, '#FFF29C');
+          if (Math.abs(this.locoX - bx) < 34) {
+            this.damageConvoy(Math.round(e.damage * 1.45), this.locoX, this.locoY);
+          } else {
+            this.run.mortarsDodged = (this.run.mortarsDodged ?? 0) + 1;
+            this.addCallout(bx, this.locoY - 12, 'BEAM EVADED!', '#7BF5ED', 1.08);
+            this.callbacks.onMortarDodged?.();
+          }
+        }
+        continue;
+      }
+
       if (e.telegraphTimer > 0) {
         e.telegraphTimer -= dt;
         if (e.telegraphTimer <= 0) {
           this.fireEnemyProjectile(e, true);
-          if (e.isBoss && e.bossPhase >= 2) this.fireEnemyProjectile(e, false);
+          // Boss Left Mortar Pod powers the bonus secondary salvo—destroying it shuts that salvo down!
+          if (e.isBoss && e.bossPhase >= 2 && (!e.subsystems || e.subsystems.leftPodHp > 0)) {
+            this.fireEnemyProjectile(e, false);
+          }
         }
         continue;
       }
@@ -1402,15 +1707,27 @@ export class CombatEngine {
       e.fireCooldown -= dt;
       if (e.fireCooldown <= 0 && e.x > 16 && e.x < WORLD_W - 16) {
         e.fireCooldown = e.fireInterval * (0.88 + this.rng.next() * 0.24);
-        if (e.isBoss || e.sprite === 'enemy_mortar_rig') {
-          // Lock onto player's CURRENT lane so swerving out dodges cleanly!
-          const targetSlot = this.carriageCoords[this.rng.int(0, Math.max(0, this.carriageCoords.length - 1))] ?? {
-            x: this.locoX,
-            y: this.locoY,
-          };
-          e.telegraphTimer = 1.18;
-          e.telegraphX = targetSlot.x;
-          e.telegraphY = targetSlot.y;
+        if (e.archetype === 'mine_layer' && this.hazards.length < 7) {
+          this.spawnLaneHazard('sand_mine', this.laneIndex, Math.max(85, e.y + 18));
+          this.addCallout(e.x, e.y - 20, 'MINE DROPPED!', '#FF9A4D', 0.95);
+          this.callbacks.onSfx?.('coupling_clang', 0.6, this.panForX(e.x));
+        } else if (e.archetype === 'mirror_relay') {
+          e.beamTelegraphTimer = 1.15;
+          e.beamTargetX = LANE_XS[this.laneIndex];
+          this.callbacks.onSfx?.('focus_lock', 0.72, this.panForX(e.x));
+        } else if (e.isBoss || e.sprite === 'enemy_mortar_rig') {
+          // If Boss Left Mortar Pod is shattered, fire lighter direct shot instead of mortar barrage half the time
+          if (e.isBoss && e.subsystems && e.subsystems.leftPodHp <= 0 && this.rng.next() < 0.55) {
+            this.fireEnemyProjectile(e, false);
+          } else {
+            const targetSlot = this.carriageCoords[this.rng.int(0, Math.max(0, this.carriageCoords.length - 1))] ?? {
+              x: this.locoX,
+              y: this.locoY,
+            };
+            e.telegraphTimer = 1.18;
+            e.telegraphX = targetSlot.x;
+            e.telegraphY = targetSlot.y;
+          }
         } else {
           this.fireEnemyProjectile(e, false);
         }
@@ -1516,11 +1833,14 @@ export class CombatEngine {
           continue;
         } else if (p.kind === 'enemy_mortar' && p.life >= p.maxLife) {
           // Player successfully swerved out of the mortar landing zone!
+          this.run.mortarsDodged = (this.run.mortarsDodged ?? 0) + 1;
           this.emitBurst('sand', p.x, p.y, 9, 54);
           this.addCrater(p.x, p.y, 32);
           this.addShockwave(p.x, p.y, 52, '#D99E4E');
           this.addCallout(p.x, p.y - 12, 'DODGED!', '#7BF5ED', 1.05);
           this.callbacks.onSfx?.('explosion_sand', 0.48, this.panForX(p.x));
+          this.callbacks.onRadio?.('dodged', false);
+          this.callbacks.onMortarDodged?.();
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -1538,9 +1858,61 @@ export class CombatEngine {
     armorShred: number,
     isRam: boolean,
   ): void {
+    // Elite SAND-CLOAK evasion check
+    if (e.eliteModifier === 'SAND-CLOAK' && !isRam && this.rng.next() < 0.22) {
+      this.addCallout(e.x, e.y - e.radius, 'SAND-CLOAK', '#E6CFA0', 0.92);
+      return;
+    }
+
+    // Shield-Plow frontal reduction (broken by ram, AoE armorShred >= 8, or flank)
+    let shieldMult = 1.0;
+    if (e.frontShieldActive) {
+      if (isRam || armorShred >= 8) {
+        e.frontShieldActive = false;
+        this.addCallout(e.x, e.y - e.radius - 10, 'PLOW SHATTERED!', '#FFBE52', 1.1);
+        this.emitBurst('spark', e.x, e.y, 10, 52);
+      } else {
+        shieldMult = 0.48;
+      }
+    }
+
+    // Multi-Part Boss Weakpoint Subsystem routing!
+    let exposedCoreMult = 1.0;
+    if (e.isBoss && e.subsystems) {
+      const sub = e.subsystems;
+      const aimLeft = this.focusActive && this.focusX < e.x - 16;
+      const aimRight = this.focusActive && this.focusX > e.x + 16;
+      if (sub.leftPodHp > 0 && (aimLeft || (!aimRight && this.rng.next() < 0.35))) {
+        sub.leftPodHp = Math.max(0, sub.leftPodHp - rawDamage);
+        if (sub.leftPodHp <= 0) {
+          this.hitstopTimer = 0.04;
+          this.addShockwave(e.x - 42, e.y, 110, '#FFAE34');
+          this.emitBurst('explosion', e.x - 42, e.y, 14, 78);
+          this.addCallout(e.x - 36, e.y - 42, 'MORTAR POD BROKEN!', '#FFD05B', 1.25);
+          this.spawnLaneHazard('salvage_crate', -1, e.y + 24);
+          this.callbacks.onRadio?.('pod_destroyed', true);
+          this.callbacks.onBossPodDestroyed?.();
+        }
+      } else if (sub.rightPlowHp > 0 && (aimRight || (!aimLeft && this.rng.next() < 0.35))) {
+        sub.rightPlowHp = Math.max(0, sub.rightPlowHp - rawDamage);
+        if (sub.rightPlowHp <= 0) {
+          e.armor = Math.floor(e.armor * 0.45);
+          this.hitstopTimer = 0.04;
+          this.addShockwave(e.x + 42, e.y, 110, '#FFAE34');
+          this.emitBurst('explosion', e.x + 42, e.y, 14, 78);
+          this.addCallout(e.x + 36, e.y - 42, 'ARMOR PLOW BROKEN!', '#FFD05B', 1.25);
+          this.spawnLaneHazard('salvage_crate', 1, e.y + 24);
+          this.callbacks.onRadio?.('pod_destroyed', true);
+          this.callbacks.onBossPodDestroyed?.();
+        }
+      } else if (sub.leftPodHp <= 0 && sub.rightPlowHp <= 0) {
+        exposedCoreMult = 1.38; // Both weakpoints broken -> Exposed Furnace Core bonus!
+      }
+    }
+
     e.armor = Math.max(0, e.armor - armorShred);
     const mitigation = e.armor / (e.armor + 45);
-    const finalDmg = Math.max(4, Math.round(rawDamage * (1 - mitigation)));
+    const finalDmg = Math.max(4, Math.round(rawDamage * shieldMult * exposedCoreMult * (1 - mitigation)));
     e.hp -= finalDmg;
     e.hitFlash = 1.0;
     this.ultimateCharge = Math.min(100, this.ultimateCharge + Math.min(5, finalDmg * 0.04));
@@ -1587,8 +1959,9 @@ export class CombatEngine {
     }
 
     const avgArmor =
-      this.synergy.carriages.reduce((a, c) => a + c.armorTotal, 0) /
-      Math.max(1, this.synergy.carriages.length);
+      (this.synergy.carriages.reduce((a, c) => a + c.armorTotal, 0) /
+        Math.max(1, this.synergy.carriages.length)) *
+      (this.stance === 'tight' ? 1.18 : 1.0);
     const armorMit = avgArmor / (avgArmor + 55);
     const brakeMit = this.sandBrakeTimer > 0 ? this.sandBrakeReduction : 0;
     const shieldMit = this.run.carriages.some((c) => c.shieldTimer > 0) ? 0.25 : 0;
@@ -1757,6 +2130,7 @@ export class CombatEngine {
       focusY: this.focusY,
       focusActive: this.focusActive,
       laneIndex: this.laneIndex,
+      stance: this.stance,
       locoX: this.locoX,
       locoY: this.locoY,
       locoTilt: this.locoTilt,
@@ -1764,6 +2138,9 @@ export class CombatEngine {
       carriageCoords: this.carriageCoords,
       ultimateCharge: this.ultimateCharge,
       ultimateName: this.ultimateName,
+      overheatProgress: Math.min(1, this.overheatTimer / 2.6),
+      slipstreamTimer: this.slipstreamTimer,
+      bossIntroTimer: this.bossIntroTimer,
       speedMultiplier: this.speedMultiplier,
       tacticalSlowMo: this.tacticalSlowMo,
       handOrderIds: this.handOrderIds,
@@ -1780,6 +2157,7 @@ export class CombatEngine {
       },
       synergy: this.synergy,
       enemies: this.enemies,
+      hazards: this.hazards,
       projectiles: this.projectiles,
       particles: this.particles,
       shockwaves: this.shockwaves,

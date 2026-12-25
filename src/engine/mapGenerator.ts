@@ -9,10 +9,18 @@ import {
 import type {
   ActiveRunState,
   AnyCatalogItem,
+  EliteModifier,
   MapNode,
   MapNodeType,
 } from '../data/types';
 import { SeededRng } from './rng';
+
+const ELITE_MODIFIERS: EliteModifier[] = [
+  'ARMORED HULL',
+  'TWIN BOILER',
+  'SAND-CLOAK',
+  'OVERCHARGED',
+];
 
 const NODE_LABELS: Record<MapNodeType, string[]> = {
   skirmish: ['Dune Skiff Patrol', 'Surveyor Ambush', 'Alkali Raider Lane', 'Driller Outpost'],
@@ -72,6 +80,7 @@ export function generateBiomeMap(seed: number, biomeIndex: number): MapNode[] {
         yNorm,
         type,
         label,
+        eliteModifier: type === 'elite' ? rng.pick(ELITE_MODIFIERS) : undefined,
         nextIds: [],
         visited: false,
         available: row === 0,
@@ -123,6 +132,8 @@ export interface BazaarStock {
   forgeUpgradeCost: number;
   deckPurgeCost: number;
   purgedThisVisit: boolean;
+  weldFusionCost: number;
+  weldedThisVisit: boolean;
 }
 
 export function getSynergyHintForItem(run: ActiveRunState, item: AnyCatalogItem): string | null {
@@ -205,6 +216,8 @@ export function generateBazaarStock(
     forgeUpgradeCost: price(75),
     deckPurgeCost: price(45),
     purgedThisVisit: false,
+    weldFusionCost: price(95),
+    weldedThisVisit: false,
   };
 }
 

@@ -28,10 +28,12 @@ import {
 import { getTodayDateKey } from './engine/rng';
 import {
   claimAchievement,
+  claimContract,
   claimDailyReward,
   computeOfflineRewards,
   createCarriageInstance,
   createDefaultSave,
+  createTestRigRun,
   getMaxCarriagesForRun,
   hydrateSaveFromNative,
   loadSaveData,
@@ -103,11 +105,16 @@ class DuneCaravanApp {
     compendiumCategory: 'all',
     compendiumTag: 'all',
     compendiumSelectedItem: null,
+    awardsTab: 'awards',
     showPrivacyModal: false,
     confirmResetStep: false,
     offlineClaimedThisSession: false,
     removeAdsPrice: 'USD 4.99',
+    cloudStatus: 'Local Auto-Save Active · Tap Cloud Sync to back up',
   };
+
+  private savedActiveRunBackup: SaveData['activeRun'] = null;
+  private fixedAccumulator = 0;
 
   private mapSwapIndex: number | null = null;
   private activeNode: MapNode | null = null;
@@ -343,6 +350,9 @@ class DuneCaravanApp {
         if (this.combat.steerLane(-1)) this.updateCombatOverlayDom();
       } else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') {
         if (this.combat.steerLane(1)) this.updateCombatOverlayDom();
+      } else if (ev.key === 's' || ev.key === 'S') {
+        this.combat.cycleStance();
+        this.updateCombatOverlayDom();
       } else if ((ev.key === ' ' || ev.key === 'u' || ev.key === 'U') && this.combat.ultimateCharge >= 100) {
         ev.preventDefault();
         if (this.combat.triggerLocomotiveUltimate()) this.updateCombatOverlayDom();
@@ -533,6 +543,72 @@ class DuneCaravanApp {
         }
         return;
       }
+
+      case 'set-awards-tab':
+        this.ui.awardsTab = el.dataset.tab === 'contracts' ? 'contracts' : 'awards';
+        foleyAudio.play('tablet_press', 0.7);
+        this.render();
+        return;
+
+      case 'claim-contract': {
+        const id = el.dataset.id!;
+        const res = claimContract(this.save, id);
+        if (res) {
+          foleyAudio.play('victory_purge', 0.88);
+          nativeBridge.haptic('medium', haptics);
+          this.persist();
+          this.render();
+          this.showToast(`Contract Cleared: +${res.brass} Brass & +${res.xp} XP!`);
+        }
+        return;
+      }
+
+      case 'cloud-sync': {
+        const serialized = serializeSaveForNative(this.save);
+        const res = await nativeBridge.syncCloudSave(serialized);
+        if (res.synced) {
+          const remote = hydrateSaveFromNative(res.remoteSnapshot);
+          if (remote && remote.updatedAt > this.save.updatedAt) {
+            this.save = remote;
+            this.applyTheme();
+            this.persist();
+          }
+          const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          this.ui.cloudStatus = `Cloud Snapshot Synced at ${stamp} · Thermal: ${this.renderer?.qualityTier ?? 'HIGH'}`;
+          foleyAudio.play('repair_rivet', 0.8);
+          this.render();
+          this.showToast('Cloud Save Snapshot Synced!');
+        } else {
+          this.showToast('Cloud Sync unavailable offline.');
+        }
+        return;
+      }
+
+      case 'launch-test-rig': {
+        const id = el.dataset.id!;
+        const item = CATALOG_BY_ID[id];
+        if (!item) return;
+        this.ui.compendiumSelectedItem = null;
+        this.savedActiveRunBackup = this.save.activeRun;
+        const rigRun = createTestRigRun(this.save, item);
+        this.save.activeRun = rigRun;
+        const testNode = rigRun.mapNodes.find((n) => n.available) ?? rigRun.mapNodes[0];
+        this.activeNode = testNode;
+        foleyAudio.play('coupling_clang', 0.9);
+        this.beginCombatEncounter(testNode);
+        this.showToast(`Test Rig Deployed: ${item.name}`);
+        return;
+      }
+
+      case 'exit-test-rig':
+        this.stopCombatLoop();
+        this.combat = null;
+        this.victoryDraft = null;
+        this.activeNode = null;
+        this.save.activeRun = this.savedActiveRunBackup;
+        this.savedActiveRunBackup = null;
+        this.navigate('compendium');
+        return;
 
       case 'unlock-loco': {
         const id = el.dataset.id!;
@@ -785,6 +861,7 @@ class DuneCaravanApp {
         if (mk >= 3 || run.tradeBrass < cost) return;
         run.tradeBrass -= cost;
         car.upgradeLevel = mk + 1;
+        this.save.stats.carriagesForged += 1;
         const hpBoost = Math.round(car.maxHp * 0.22);
         car.maxHp += hpBoost;
         car.hp += hpBoost;
@@ -796,6 +873,32 @@ class DuneCaravanApp {
         this.render();
         const def = CARRIAGE_BY_ID[car.defId];
         this.showToast(`Forged ${def?.name ?? 'Carriage'} to Mk ${car.upgradeLevel}!`);
+        return;
+      }
+
+      case 'bazaar-weld-fusion': {
+        const run = this.save.activeRun;
+        if (!run || !this.bazaarStock) return;
+        const idx = Number(el.dataset.idx);
+        const car = run.carriages[idx];
+        if (
+          !car ||
+          car.masterworkWelded ||
+          this.bazaarStock.weldedThisVisit ||
+          run.tradeBrass < this.bazaarStock.weldFusionCost
+        ) {
+          return;
+        }
+        run.tradeBrass -= this.bazaarStock.weldFusionCost;
+        car.masterworkWelded = true;
+        this.bazaarStock.weldedThisVisit = true;
+        this.save.stats.masterworkWelds += 1;
+        foleyAudio.play('victory_purge', 0.9);
+        nativeBridge.haptic('heavy', haptics);
+        this.persist();
+        this.render();
+        const def = CARRIAGE_BY_ID[car.defId];
+        this.showToast(`Masterwork Weld Fused: ${def?.name ?? 'Carriage'} (+35% Output)!`);
         return;
       }
 
@@ -908,6 +1011,13 @@ class DuneCaravanApp {
       case 'combat-speed': {
         if (!this.combat) return;
         this.combat.toggleSpeed();
+        this.updateCombatOverlayDom();
+        return;
+      }
+
+      case 'combat-stance': {
+        if (!this.combat || this.combatPaused || this.combat.status !== 'active') return;
+        this.combat.cycleStance();
         this.updateCombatOverlayDom();
         return;
       }
@@ -1053,6 +1163,7 @@ class DuneCaravanApp {
               this.save.stats.dailySeedBestScore,
               run.score,
             );
+            void nativeBridge.submitDailyLeaderboard(run.score, getTodayDateKey());
           }
           this.save.activeRun = null;
         }
@@ -1166,6 +1277,7 @@ class DuneCaravanApp {
       node,
       {
         onSfx: (id, vol, pan) => foleyAudio.play(id, vol, pan),
+        onRadio: (id, urgent) => foleyAudio.playRadio(id, urgent),
         onHaptic: (st) => nativeBridge.haptic(st, this.save.settings.hapticsEnabled),
         onCoolingLoopTriggered: () => {
           this.save.stats.coolingLoopsBuilt += 1;
@@ -1178,6 +1290,18 @@ class DuneCaravanApp {
         },
         onCarriageReordered: () => {
           this.save.stats.carriagesReordered += 1;
+        },
+        onBoulderRam: () => {
+          this.save.stats.bouldersRammed += 1;
+        },
+        onMortarDodged: () => {
+          this.save.stats.mortarsDodged += 1;
+        },
+        onBossPodDestroyed: () => {
+          this.save.stats.bossPodsDestroyed += 1;
+        },
+        onOverheatVent: () => {
+          this.save.stats.overheatVents += 1;
         },
       },
       this.save.workshop,
@@ -1194,6 +1318,9 @@ class DuneCaravanApp {
     const rect = glCanvas.getBoundingClientRect();
     this.renderer.resize(rect.width || 412, rect.height || 800);
     void this.renderer.loadAssets();
+    void nativeBridge.getThermalQualityTier().then((tier) => {
+      this.renderer?.setThermalQualityCap(tier);
+    });
 
     fxCanvas.onpointerdown = (ev) => {
       if (!this.combat || !this.renderer || this.combatPaused || this.combat.status !== 'active') return;
@@ -1297,29 +1424,48 @@ class DuneCaravanApp {
   private startCombatLoop(): void {
     this.stopCombatLoop();
     this.lastFrameTs = performance.now();
+    this.fixedAccumulator = 0;
     this.lastCombatHudTick = 0;
     this.lastHudKey = '';
     this.lastTacticalKey = '';
     this.lastHandKey = '';
 
+    const FIXED_DT = 1 / 60;
+
     const tick = (now: number) => {
       if (this.screen !== 'combat' || !this.combat || !this.save.activeRun) return;
-      const dt = Math.min(0.05, (now - this.lastFrameTs) / 1000);
+      const frameMs = Math.max(1, now - this.lastFrameTs);
+      const frameDt = Math.min(0.064, frameMs / 1000);
       this.lastFrameTs = now;
 
       const prevStatus = this.combat.status;
       if (!this.combatPaused && this.combat.status === 'active') {
-        this.combat.step(dt);
+        // Fixed-Timestep Accumulator -> 100% deterministic physics across 60Hz, 90Hz & 120Hz Android screens!
+        this.fixedAccumulator += frameDt;
+        let substeps = 0;
+        while (this.fixedAccumulator >= FIXED_DT && substeps < 4) {
+          this.combat.step(FIXED_DT);
+          this.fixedAccumulator -= FIXED_DT;
+          substeps++;
+          if (this.combat.status !== 'active') break;
+        }
       }
 
       const snap = this.combat.getSnapshot();
       if (this.renderer) {
+        this.renderer.recordFrameDuration(frameMs);
         const selDef =
           this.selectedHandIdx !== null
             ? ORDER_BY_ID[snap.handOrderIds[this.selectedHandIdx] ?? '']
             : undefined;
         this.renderer.selectedOrderCarriageTarget = selDef?.targetType === 'carriage';
         this.renderer.render(snap, this.save.activeRun, this.save.settings.theme);
+      }
+
+      // Auto-dismiss Boss Warning Blueprint Banner smoothly once timer ends
+      if (snap.bossIntroTimer <= 0) {
+        const bBanner = this.root.querySelector('.boss-warning-banner');
+        if (bBanner) bBanner.remove();
       }
 
       if (now - this.lastCombatHudTick > 100) {
@@ -1330,7 +1476,7 @@ class DuneCaravanApp {
       if (prevStatus === 'active' && snap.status !== 'active') {
         this.combat.tacticalSlowMo = false;
         this.selectedHandIdx = null;
-        if (snap.status === 'victory') {
+        if (snap.status === 'victory' && !this.save.activeRun.isTestRig) {
           this.victoryDraft = generatePostCombatDraft(
             this.save.activeRun,
             this.activeNode?.seedOffset ?? 77,
@@ -1338,7 +1484,7 @@ class DuneCaravanApp {
             this.activeNode?.type === 'elite',
           );
         }
-        this.persist();
+        if (!this.save.activeRun.isTestRig) this.persist();
         this.render();
         this.attachCombatCanvas();
         return;
@@ -1370,8 +1516,11 @@ class DuneCaravanApp {
       Math.round(snap.water),
       snap.waveIndex,
       this.save.activeRun.tradeBrass,
+      snap.stance,
       snap.speedMultiplier,
       snap.bossPhase,
+      Math.round(snap.overheatProgress * 10),
+      Math.ceil(snap.slipstreamTimer),
       snap.tacticalSlowMo ? 1 : 0,
       snap.synergy.coolingLoopCount,
       snap.lowCoalWarning ? 1 : 0,
@@ -1414,6 +1563,7 @@ class DuneCaravanApp {
       for (const sel of [
         '.combat-wave-pill',
         '.combat-brass-pill',
+        '.combat-stance-btn',
         '.combat-speed-btn',
         '.combat-gauges-grid',
         '.combat-synergy-bar',
@@ -1485,7 +1635,7 @@ class DuneCaravanApp {
         body = renderDailyRewards(this.save);
         break;
       case 'achievements':
-        body = renderAchievements(this.save);
+        body = renderAchievements(this.save, this.ui);
         break;
       case 'settings':
         body = renderSettings(this.save, this.ui);

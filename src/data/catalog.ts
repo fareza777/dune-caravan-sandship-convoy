@@ -1,6 +1,12 @@
 import { CARRIAGES, TURRETS } from './carriagesAndTurrets';
 import { AUGMENTS, ORDERS, RELICS } from './ordersAugmentsRelics';
-import { ACHIEVEMENTS, BIOMES, DAILY_REWARDS, LEAD_LOCOMOTIVES } from './biomesAndLocos';
+import {
+  ACHIEVEMENTS,
+  BIOMES,
+  DAILY_REWARDS,
+  GUILD_CONTRACTS,
+  LEAD_LOCOMOTIVES,
+} from './biomesAndLocos';
 import type {
   AnyCatalogItem,
   AugmentDef,
@@ -18,6 +24,7 @@ export {
   BIOMES,
   CARRIAGES,
   DAILY_REWARDS,
+  GUILD_CONTRACTS,
   LEAD_LOCOMOTIVES,
   ORDERS,
   RELICS,

@@ -31,6 +31,9 @@ interface DuneCaravanNativePlugin {
   getSafeInsets(): Promise<SafeInsets>;
   saveNativeBackup(opts: { key: string; value: string }): Promise<void>;
   loadNativeBackup(opts: { key: string }): Promise<{ value: string | null }>;
+  getThermalQualityTier(): Promise<{ tier: 'HIGH' | 'BALANCED' | 'ECO' }>;
+  syncCloudSnapshot(opts: { snapshot: string }): Promise<{ synced: boolean; previousSnapshot: string | null }>;
+  submitDailyScore(opts: { score: number; dateKey: string }): Promise<{ submitted: boolean; bestScore: number }>;
 }
 
 const NativePlugin = registerPlugin<DuneCaravanNativePlugin>('DuneCaravanNative');
@@ -244,6 +247,44 @@ class NativeBridge {
       return res.value ?? null;
     } catch {
       return null;
+    }
+  }
+
+  async getThermalQualityTier(): Promise<'HIGH' | 'BALANCED' | 'ECO'> {
+    if (!this.isNative) return 'HIGH';
+    try {
+      const res = await NativePlugin.getThermalQualityTier();
+      return res.tier ?? 'HIGH';
+    } catch {
+      return 'HIGH';
+    }
+  }
+
+  async syncCloudSave(serialized: string): Promise<{ synced: boolean; remoteSnapshot: string | null }> {
+    if (!this.isNative) {
+      try {
+        const prev = localStorage.getItem('dune_caravan_cloud_mirror');
+        localStorage.setItem('dune_caravan_cloud_mirror', serialized);
+        return { synced: true, remoteSnapshot: prev };
+      } catch {
+        return { synced: true, remoteSnapshot: null };
+      }
+    }
+    try {
+      const res = await NativePlugin.syncCloudSnapshot({ snapshot: serialized });
+      return { synced: res.synced, remoteSnapshot: res.previousSnapshot ?? null };
+    } catch {
+      return { synced: false, remoteSnapshot: null };
+    }
+  }
+
+  async submitDailyLeaderboard(score: number, dateKey: string): Promise<number> {
+    if (!this.isNative) return score;
+    try {
+      const res = await NativePlugin.submitDailyScore({ score, dateKey });
+      return res.bestScore;
+    } catch {
+      return score;
     }
   }
 }

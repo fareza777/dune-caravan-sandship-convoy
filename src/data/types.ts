@@ -21,6 +21,10 @@ export type ItemCategory = 'carriage' | 'turret' | 'order' | 'augment' | 'relic'
 export type Rarity = 'Common' | 'Uncommon' | 'Rare' | 'Masterwork';
 export type ThemeMode = 'light' | 'dark';
 export type GameMode = 'expedition' | 'daily_seed' | 'endless';
+export type ConvoyStance = 'tight' | 'broadside' | 'wedge';
+export type EnemyArchetype = 'standard' | 'mine_layer' | 'mirror_relay' | 'shield_plow';
+export type EliteModifier = 'ARMORED HULL' | 'TWIN BOILER' | 'SAND-CLOAK' | 'OVERCHARGED';
+export type LaneHazardKind = 'boulder' | 'slipstream' | 'quicksand' | 'salvage_crate' | 'sand_mine';
 
 export type BiomeId = 'salt_flats' | 'red_canyon' | 'obsidian_ridge' | 'citadel_oasis';
 
@@ -199,6 +203,7 @@ export interface ConvoyCarriageInstance {
   hp: number;
   maxHp: number;
   upgradeLevel: number; // 1 = Mk I, 2 = Mk II (+30%), 3 = Mk III (+65%)
+  masterworkWelded?: boolean; // Bazaar Foundry Masterwork Weld Fusion (+35% output!)
   turretId: string | null;
   augmentIds: string[];
   overdriveTimer: number;
@@ -261,6 +266,7 @@ export interface MapNode {
   yNorm: number; // 0.08..0.90
   type: MapNodeType;
   label: string;
+  eliteModifier?: EliteModifier;
   nextIds: string[];
   visited: boolean;
   available: boolean;
@@ -305,6 +311,9 @@ export interface ActiveRunState {
   extraBazaarUsedNodeId: string | null;
   enemiesDestroyed: number;
   bossesDefeated: number;
+  bouldersRammed?: number;
+  mortarsDodged?: number;
+  isTestRig?: boolean;
   score: number;
   startedAt: number;
 }
@@ -314,6 +323,17 @@ export interface AchievementDef {
   title: string;
   description: string;
   rewardBrass: number;
+  iconIndex: number;
+  target: number;
+  statKey: keyof PlayerStats;
+}
+
+export interface GuildContractDef {
+  id: string;
+  title: string;
+  description: string;
+  rewardBrass: number;
+  rewardXp: number;
   iconIndex: number;
   target: number;
   statKey: keyof PlayerStats;
@@ -342,6 +362,13 @@ export interface PlayerStats {
   dailySeedBestScore: number;
   totalBrassEarned: number;
   itemsDiscoveredCount: number;
+  bouldersRammed: number;
+  mortarsDodged: number;
+  bossPodsDestroyed: number;
+  overheatVents: number;
+  masterworkWelds: number;
+  carriagesForged: number;
+  contractsCompleted: number;
 }
 
 export interface UserSettings {
@@ -374,6 +401,7 @@ export interface SaveData {
   workshop: DrydockWorkshopLevels;
   discoveredItemIds: string[];
   claimedAchievements: string[];
+  claimedContracts: string[];
   dailyRewardDay: number; // 0..6 (next day index to claim)
   lastDailyClaimDate: string | null; // YYYY-MM-DD
   lastActiveTimestamp: number; // For offline Bazaar Trade Brass calculation
