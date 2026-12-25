@@ -77,6 +77,8 @@ export interface EnemyUnit {
   damage: number;
   brassReward: number;
   hitFlash: number;
+  hitKnockX: number;
+  hitKnockY: number;
   ramming: boolean;
   telegraphTimer: number;
   telegraphX: number;
@@ -95,11 +97,21 @@ export interface Projectile {
   targetX: number;
   targetY: number;
   damage: number;
+  isCrit?: boolean;
   aoeRadius: number;
   armorShred: number;
   life: number;
   maxLife: number;
   trailTick: number;
+}
+
+export interface FlyingBrassCoin {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
 }
 
 export interface VfxParticle {
@@ -158,6 +170,8 @@ export interface FloatingCallout {
   id: number;
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   text: string;
   color: string;
   age: number;
@@ -237,6 +251,7 @@ export interface CombatSnapshot {
   particles: VfxParticle[];
   shockwaves: ShockwaveRing[];
   muzzleFlashes: MuzzleFlash[];
+  brassCoins: FlyingBrassCoin[];
   craters: ScorchedCrater[];
   props: DesertProp[];
   callouts: FloatingCallout[];
@@ -317,6 +332,7 @@ export class CombatEngine {
   particles: VfxParticle[] = [];
   shockwaves: ShockwaveRing[] = [];
   muzzleFlashes: MuzzleFlash[] = [];
+  brassCoins: FlyingBrassCoin[] = [];
   craters: ScorchedCrater[] = [];
   props: DesertProp[] = [];
   callouts: FloatingCallout[] = [];
@@ -1372,6 +1388,7 @@ export class CombatEngine {
             targetX: target.x + spread * 120,
             targetY: target.y,
             damage: dmg,
+            isCrit,
             aoeRadius: tDef.aoeRadius,
             armorShred: tDef.armorShred + (loco?.id === 'loco_siege' ? 4 : 0),
             life: 0,
@@ -1488,6 +1505,8 @@ export class CombatEngine {
         (isElite ? 34 : sprite === 'enemy_mortar_rig' ? 22 : 15) * this.synergy.salvageMult * craneBonus,
       ),
       hitFlash: 0,
+      hitKnockX: 0,
+      hitKnockY: 0,
       ramming: sprite === 'enemy_driller',
       telegraphTimer: 0,
       telegraphX: this.locoX,
@@ -1540,6 +1559,8 @@ export class CombatEngine {
         damage: Math.round(28 * diffScale),
         brassReward: Math.round((95 + this.run.biomeIndex * 34) * this.synergy.salvageMult * craneBonus),
         hitFlash: 0,
+        hitKnockX: 0,
+        hitKnockY: 0,
         ramming: false,
         telegraphTimer: 0,
         telegraphX: this.locoX,
@@ -1576,7 +1597,9 @@ export class CombatEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 5.2);
+      e.hitKnockX *= Math.pow(0.002, dt);
+      e.hitKnockY *= Math.pow(0.002, dt);
       e.spawnScale = Math.min(1, e.spawnScale + dt * 4.5);
 
       if (e.isBoss) {
@@ -1790,8 +1813,10 @@ export class CombatEngine {
             if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 11) {
               detonated = true;
               if (p.aoeRadius <= 0) {
-                this.damageEnemy(e, p.damage, p.armorShred, false);
-                this.emitBurst('spark', p.x, p.y, 5, 36);
+                const spd = Math.max(1, Math.hypot(p.vx, p.vy));
+                this.damageEnemy(e, p.damage, p.armorShred, false, !!p.isCrit, (p.vx / spd) * 7, (p.vy / spd) * 7);
+                this.emitBurst('spark', p.x, p.y, p.isCrit ? 9 : 6, 44);
+                this.addShockwave(p.x, p.y, p.isCrit ? 34 : 22, p.isCrit ? '#FFCE45' : '#FFE8A6');
               }
               break;
             }
@@ -1799,12 +1824,15 @@ export class CombatEngine {
         }
         if (detonated) {
           if (p.aoeRadius > 0) {
-            this.emitBurst(p.kind === 'blaster' ? 'sand' : 'explosion', p.x, p.y, 8, p.aoeRadius * 0.85);
+            this.emitBurst(p.kind === 'blaster' ? 'sand' : 'explosion', p.x, p.y, 9, p.aoeRadius * 0.85);
             if (p.kind === 'mortar') this.addCrater(p.x, p.y, p.aoeRadius * 0.48);
             this.addShockwave(p.x, p.y, p.aoeRadius * 1.15, p.kind === 'blaster' ? '#E8C27A' : '#FF8A33');
             for (const e of [...this.enemies]) {
               if (Math.hypot(e.x - p.x, e.y - p.y) <= p.aoeRadius + e.radius) {
-                this.damageEnemy(e, p.damage, p.armorShred, false);
+                const dx = e.x - p.x;
+                const dy = e.y - p.y;
+                const d = Math.max(1, Math.hypot(dx, dy));
+                this.damageEnemy(e, p.damage, p.armorShred, false, !!p.isCrit, (dx / d) * 9, (dy / d) * 9);
               }
             }
           }
@@ -1857,6 +1885,9 @@ export class CombatEngine {
     rawDamage: number,
     armorShred: number,
     isRam: boolean,
+    isCrit: boolean = false,
+    knockX: number = 0,
+    knockY: number = 0,
   ): void {
     // Elite SAND-CLOAK evasion check
     if (e.eliteModifier === 'SAND-CLOAK' && !isRam && this.rng.next() < 0.22) {
@@ -1915,11 +1946,18 @@ export class CombatEngine {
     const finalDmg = Math.max(4, Math.round(rawDamage * shieldMult * exposedCoreMult * (1 - mitigation)));
     e.hp -= finalDmg;
     e.hitFlash = 1.0;
+    // Physical hit recoil jolt (bosses resist knockback slightly)
+    const kbScale = e.isBoss ? 0.25 : 1.0;
+    e.hitKnockX = Math.max(-12, Math.min(12, e.hitKnockX + (knockX || (this.rng.next() - 0.5) * 6) * kbScale));
+    e.hitKnockY = Math.max(-12, Math.min(12, e.hitKnockY + (knockY || -5) * kbScale));
     this.ultimateCharge = Math.min(100, this.ultimateCharge + Math.min(5, finalDmg * 0.04));
 
-    if (finalDmg >= 28 || isRam) {
-      this.addCallout(e.x, e.y - e.radius, `${finalDmg}`, isRam ? '#FFAA33' : '#FFF4D4', isRam ? 1.25 : 1.0);
-    }
+    // ALWAYS display crisp arcade hit damage numbers on EVERY SINGLE HIT!
+    const jitterX = (this.rng.next() - 0.5) * 26;
+    const label = isRam ? `${finalDmg} RAM!` : isCrit ? `${finalDmg}!` : `${finalDmg}`;
+    const col = isRam ? '#FF9C2E' : isCrit ? '#FFE44D' : shieldMult < 0.8 ? '#B8D4E8' : '#FFF7DC';
+    const sc = isRam ? 1.32 : isCrit ? 1.24 : finalDmg >= 35 ? 1.12 : 1.0;
+    this.addCallout(e.x + jitterX, e.y - e.radius * 0.7, label, col, sc, (this.rng.next() - 0.5) * 34, -52);
 
     if (e.hp <= 0) {
       const idx = this.enemies.indexOf(e);
@@ -1931,11 +1969,25 @@ export class CombatEngine {
       this.run.score += e.isBoss ? 1400 : e.isElite ? 340 : 135;
       this.ultimateCharge = Math.min(100, this.ultimateCharge + (e.isBoss ? 35 : 12));
       if (isRam) this.callbacks.onRamKill?.();
-      this.emitBurst('explosion', e.x, e.y, e.isBoss ? 24 : 11, e.isBoss ? 125 : 64);
-      this.emitBurst('sand', e.x, e.y, 10, 78);
+      this.emitBurst('explosion', e.x, e.y, e.isBoss ? 22 : 11, e.isBoss ? 125 : 64);
+      this.emitBurst('sand', e.x, e.y, 8, 72);
+      this.emitBurst('spark', e.x, e.y, e.isBoss ? 16 : 8, 86);
+      // Spawn flying gold Brass salvage coins arcing straight into the convoy!
+      const coinCount = e.isBoss ? 9 : e.isElite ? 5 : 3;
+      for (let ci = 0; ci < coinCount; ci++) {
+        this.brassCoins.push({
+          x: e.x + (this.rng.next() - 0.5) * 24,
+          y: e.y + (this.rng.next() - 0.5) * 24,
+          vx: (this.rng.next() - 0.5) * 140,
+          vy: -40 - this.rng.next() * 75,
+          age: 0,
+          life: 0.65 + this.rng.next() * 0.25,
+        });
+      }
+      if (this.brassCoins.length > 28) this.brassCoins.splice(0, this.brassCoins.length - 28);
       this.addCrater(e.x, e.y, e.isBoss ? 56 : 28);
       this.addShockwave(e.x, e.y, e.isBoss ? 170 : 68, '#FFAA3B');
-      this.addCallout(e.x, e.y - 18, `+${e.brassReward} BRASS`, '#F4C95D', 1.15);
+      this.addCallout(e.x, e.y - 22, `+${e.brassReward} BRASS`, '#FFD859', 1.18, 0, -42);
       this.shakeTimer = e.isBoss ? 0.52 : 0.16;
       this.shakeIntensity = e.isBoss ? 11 : 4.5;
       this.callbacks.onSfx?.('explosion_sand', e.isBoss ? 1.0 : 0.8, this.panForX(e.x));
@@ -2006,6 +2058,24 @@ export class CombatEngine {
       const m = this.muzzleFlashes[i];
       m.age += dt;
       if (m.age >= m.life) this.muzzleFlashes.splice(i, 1);
+    }
+    // Fly salvaged gold Brass coins magnet-homing into Lead Locomotive!
+    for (let i = this.brassCoins.length - 1; i >= 0; i--) {
+      const c = this.brassCoins[i];
+      c.age += dt;
+      const t = Math.min(1, c.age / c.life);
+      if (t < 0.35) {
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        c.vy += 220 * dt;
+      } else {
+        const pull = Math.min(1, dt * 11.5);
+        c.x += (this.locoX - c.x) * pull;
+        c.y += (this.locoY - c.y) * pull;
+      }
+      if (c.age >= c.life || Math.hypot(c.x - this.locoX, c.y - this.locoY) < 16) {
+        this.brassCoins.splice(i, 1);
+      }
     }
   }
 
@@ -2095,16 +2165,27 @@ export class CombatEngine {
     }
   }
 
-  private addCallout(x: number, y: number, text: string, color: string, scale: number = 1.0): void {
-    this.callouts.push({ id: this.nextEntityId++, x, y, text, color, age: 0, life: 0.92, scale });
-    if (this.callouts.length > 20) this.callouts.shift();
+  private addCallout(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    scale: number = 1.0,
+    vx: number = 0,
+    vy: number = -36,
+  ): void {
+    this.callouts.push({ id: this.nextEntityId++, x, y, vx, vy, text, color, age: 0, life: 1.08, scale });
+    if (this.callouts.length > 48) this.callouts.shift();
   }
 
   private updateCallouts(dt: number): void {
     for (let i = this.callouts.length - 1; i >= 0; i--) {
       const c = this.callouts[i];
       c.age += dt;
-      c.y -= 30 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.vx *= Math.pow(0.25, dt);
+      c.vy += 42 * dt; // Gentle arcade arc deceleration
       if (c.age >= c.life) this.callouts.splice(i, 1);
     }
   }
@@ -2162,6 +2243,7 @@ export class CombatEngine {
       particles: this.particles,
       shockwaves: this.shockwaves,
       muzzleFlashes: this.muzzleFlashes,
+      brassCoins: this.brassCoins,
       craters: this.craters,
       props: this.props,
       callouts: this.callouts,

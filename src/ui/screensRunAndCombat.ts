@@ -71,14 +71,40 @@ export function renderExpeditionMap(
   const loco = LOCOMOTIVE_BY_ID[run.locomotiveId];
   const nodeById = new Map(run.mapNodes.map((n) => [n.id, n]));
 
+  // Derive clean symmetric non-overlapping coords from (row, col) so even resumed runs from older saves have zero pin overlap!
+  const maxRow = Math.max(1, ...run.mapNodes.map((n) => n.row));
+  const rowCounts = new Map<number, number>();
+  for (const n of run.mapNodes) {
+    rowCounts.set(n.row, (rowCounts.get(n.row) ?? 0) + 1);
+  }
+  const posOf = (n: MapNode): { x: number; y: number } => {
+    const cnt = rowCounts.get(n.row) ?? 1;
+    const x =
+      cnt <= 1
+        ? 0.5
+        : cnt === 2
+          ? n.col === 0
+            ? 0.28
+            : 0.72
+          : n.col === 0
+            ? 0.18
+            : n.col === 1
+              ? 0.5
+              : 0.82;
+    const y = 0.9 - (n.row / maxRow) * 0.81;
+    return { x, y };
+  };
+
   const lines: string[] = [];
   for (const n of run.mapNodes) {
+    const p1 = posOf(n);
     for (const nextId of n.nextIds) {
       const target = nodeById.get(nextId);
       if (!target) continue;
+      const p2 = posOf(target);
       const activeEdge = n.visited && target.available;
       lines.push(
-        `<line x1="${(n.xNorm * 100).toFixed(1)}%" y1="${(n.yNorm * 100).toFixed(1)}%" x2="${(target.xNorm * 100).toFixed(1)}%" y2="${(target.yNorm * 100).toFixed(1)}%" stroke="${activeEdge ? '#28bdb8' : '#b8823c'}" stroke-width="${activeEdge ? 3.5 : 2.2}" stroke-dasharray="6 5" opacity="${activeEdge ? 1 : 0.72}" />`,
+        `<line x1="${(p1.x * 100).toFixed(1)}%" y1="${(p1.y * 100).toFixed(1)}%" x2="${(p2.x * 100).toFixed(1)}%" y2="${(p2.y * 100).toFixed(1)}%" stroke="${activeEdge ? '#28bdb8' : '#b8823c'}" stroke-width="${activeEdge ? 3.5 : 2.2}" stroke-dasharray="6 5" opacity="${activeEdge ? 1 : 0.72}" />`,
       );
     }
   }
@@ -99,39 +125,42 @@ export function renderExpeditionMap(
       ${sightTubeHtml('Coal', run.coal, run.maxCoal, 'steam')}
     </div>
 
-    <div class="map-parchment-table">
-      <svg class="map-svg">${lines.join('')}</svg>
-      ${run.mapNodes
-        .map((n) => {
-          const stateCls = n.visited ? 'visited' : n.available ? 'available' : 'locked';
-          const bossCls = n.type === 'boss' ? 'boss' : '';
-          return `<button class="map-pin ${stateCls} ${bossCls}" style="left:${(n.xNorm * 100).toFixed(1)}%;top:${(n.yNorm * 100).toFixed(1)}%" ${n.available ? `data-action="enter-node" data-id="${n.id}"` : 'disabled'}>
-            ${emblemHtml(MAP_ICON_BY_TYPE[n.type], n.type === 'boss' ? 40 : 32)}
-            <span class="map-pin-label">${esc(n.type === 'boss' ? 'BOSS' : n.eliteModifier ? n.eliteModifier.split(' ')[0] : n.type.toUpperCase())}</span>
-          </button>`;
-        })
-        .join('')}
+    <div class="map-parchment-table" id="map-scroll-box">
+      <div class="map-parchment-inner">
+        <svg class="map-svg">${lines.join('')}</svg>
+        ${run.mapNodes
+          .map((n) => {
+            const p = posOf(n);
+            const stateCls = n.visited ? 'visited' : n.available ? 'available' : 'locked';
+            const bossCls = n.type === 'boss' ? 'boss' : '';
+            return `<button class="map-pin ${stateCls} ${bossCls}" style="left:${(p.x * 100).toFixed(1)}%;top:${(p.y * 100).toFixed(1)}%" ${n.available ? `data-action="enter-node" data-id="${n.id}"` : 'disabled'}>
+              ${emblemHtml(MAP_ICON_BY_TYPE[n.type], n.type === 'boss' ? 34 : 26)}
+              <span class="map-pin-label">${esc(n.type === 'boss' ? 'BOSS' : n.eliteModifier ? n.eliteModifier.split(' ')[0] : n.type.toUpperCase())}</span>
+            </button>`;
+          })
+          .join('')}
+      </div>
     </div>
 
-    <div class="sandstone-plate" style="padding:9px 10px;display:flex;flex-direction:column;gap:7px">
+    <div class="sandstone-plate" style="padding:7px 9px;display:flex;flex-direction:column;gap:5px">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-family:var(--font-display);font-weight:800;font-size:13.5px">${esc(loco.name)} · Tap 2 to Swap</span>
-        <span style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;color:var(--teal-oasis)">
-          ${syn.coolingLoopCount > 0 ? `${guiIconHtml('loop', 16)} ${syn.coolingLoopCount} Loop` : `${syn.totalSteamPerSec} STM/s`}
+        <span style="font-family:var(--font-display);font-weight:800;font-size:12.5px">${esc(loco.name)} · Tap 2 to Swap</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;color:var(--teal-oasis)">
+          ${syn.coolingLoopCount > 0 ? `${guiIconHtml('loop', 15)} ${syn.coolingLoopCount} Loop` : `${syn.totalSteamPerSec} STM/s`}
         </span>
       </div>
 
-      <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px">
+      <div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:1px">
         ${run.carriages
           .map((car, idx) => {
             const def = CARRIAGE_BY_ID[car.defId];
             const st = syn.carriages[idx];
             const isSel = selectedCarriageIndex === idx;
             const mk = car.upgradeLevel ?? 1;
-            return `<button data-action="map-swap-car" data-idx="${idx}" style="flex:0 0 auto;min-width:86px;padding:6px 7px;border-radius:8px;border:2px solid ${isSel ? '#20a8a6' : st?.inCoolingLoop ? '#2fb0ad' : st?.isPressureBoosted ? '#e0962b' : 'var(--border-brass)'};background:${isSel ? 'rgba(32,168,166,0.2)' : 'var(--surface-parchment)'};display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;color:var(--ink-primary)">
-              ${emblemHtml(def?.iconIndex ?? 0, 32, def?.sealHue)}
-              <span style="font-size:11px;font-weight:800;max-width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${mk > 1 ? `Mk${mk} ` : ''}${esc(def?.name ?? 'Car')}</span>
-              <span style="font-size:10px;font-weight:800;color:${st?.inCoolingLoop ? 'var(--teal-oasis)' : st?.isPressureBoosted ? 'var(--copper-main)' : 'var(--ink-muted)'}">
+            return `<button data-action="map-swap-car" data-idx="${idx}" style="flex:0 0 auto;min-width:78px;padding:5px 6px;border-radius:8px;border:2px solid ${isSel ? '#20a8a6' : st?.inCoolingLoop ? '#2fb0ad' : st?.isPressureBoosted ? '#e0962b' : 'var(--border-brass)'};background:${isSel ? 'rgba(32,168,166,0.2)' : 'var(--surface-parchment)'};display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;color:var(--ink-primary)">
+              ${emblemHtml(def?.iconIndex ?? 0, 26, def?.sealHue)}
+              <span style="font-size:10.5px;font-weight:800;max-width:74px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${mk > 1 ? `Mk${mk} ` : ''}${esc(def?.name ?? 'Car')}</span>
+              <span style="font-size:9.5px;font-weight:800;color:${st?.inCoolingLoop ? 'var(--teal-oasis)' : st?.isPressureBoosted ? 'var(--copper-main)' : 'var(--ink-muted)'}">
                 ${st?.inCoolingLoop ? 'LOOP' : st?.isPressureBoosted ? `${st.fireRateMult.toFixed(1)}× ROF` : car.turretId ? 'TURRET' : def?.role.toUpperCase()}
               </span>
             </button>`;

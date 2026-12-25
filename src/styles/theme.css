@@ -693,13 +693,14 @@ html[data-theme='dark'] .hub-hero h1 {
 }
 
 .mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
   gap: 6px;
 }
 
 .mode-tab {
+  flex: 1;
   padding: 9px 6px;
+  white-space: nowrap;
   border-radius: 7px;
   border: 1.5px solid var(--border-brass);
   background: var(--surface-recess);
@@ -783,32 +784,43 @@ html[data-theme='dark'] .dock-tile {
 .map-screen {
   position: relative;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: calc(var(--safe-top) + 8px) 10px calc(var(--safe-bottom) + var(--ad-banner-h) + 8px);
-  gap: 8px;
+  gap: 6px;
   background: var(--bg-page);
 }
 
 .map-parchment-table {
   position: relative;
-  flex: 1;
-  min-height: 300px;
+  flex: 1 1 0;
+  min-height: 0;
   border-radius: 11px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   border: 2.5px solid var(--border-brass);
   background: #f4e9d4 url('/art/map_parchment_bg.webp') center/cover no-repeat;
   box-shadow:
     inset 0 0 24px rgba(84, 48, 16, 0.25),
-    0 8px 20px rgba(48, 26, 8, 0.28);
+    0 6px 14px rgba(48, 26, 8, 0.24);
+}
+
+.map-parchment-inner {
+  position: relative;
+  width: 100%;
+  height: 550px;
+  background: url('/art/map_parchment_bg.webp') center/cover no-repeat;
 }
 
 /* Dark Mode Starlit Brass Chart — deep nocturnal tint underneath while keeping pins luminous! */
-html[data-theme='dark'] .map-parchment-table::before {
+html[data-theme='dark'] .map-parchment-inner::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(15, 22, 38, 0.64);
+  background: rgba(15, 22, 38, 0.66);
   pointer-events: none;
 }
 
@@ -823,15 +835,15 @@ html[data-theme='dark'] .map-parchment-table::before {
 .map-pin {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  border: 2.5px solid #6b3d16;
+  border: 2.2px solid #6b3d16;
   background: radial-gradient(circle at 35% 30%, #f7da92, #b36b25);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(34, 16, 4, 0.48);
+  box-shadow: 0 3px 8px rgba(34, 16, 4, 0.45);
   cursor: pointer;
   transition: transform 0.14s cubic-bezier(0.22, 1.3, 0.36, 1);
 }
@@ -842,19 +854,19 @@ html[data-theme='dark'] .map-parchment-table::before {
 }
 
 .map-pin.locked {
-  opacity: 0.78;
+  opacity: 0.80;
   background: radial-gradient(circle at 35% 30%, #d2c1a4, #87735a);
 }
 
 .map-pin.available {
   animation: pinPulse 1.5s infinite ease-in-out;
   border-color: #20a8a6;
-  box-shadow: 0 0 0 5px rgba(32, 168, 166, 0.42), 0 6px 14px rgba(24, 14, 4, 0.48);
+  box-shadow: 0 0 0 4px rgba(32, 168, 166, 0.42), 0 4px 10px rgba(24, 14, 4, 0.45);
 }
 
 .map-pin.boss {
-  width: 58px;
-  height: 58px;
+  width: 50px;
+  height: 50px;
   border-color: #a62512;
   background: radial-gradient(circle at 35% 30%, #ff9154, #9c2410);
 }
@@ -864,14 +876,15 @@ html[data-theme='dark'] .map-parchment-table::before {
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  margin-top: 3px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgba(34, 18, 7, 0.92);
-  border: 1px solid rgba(232, 182, 84, 0.55);
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(34, 18, 7, 0.94);
+  border: 1px solid rgba(232, 182, 84, 0.6);
   color: #fff2ce;
-  font-size: 10.5px;
+  font-size: 9.2px;
   font-weight: 800;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -913,6 +926,7 @@ html[data-theme='dark'] .map-parchment-table::before {
   flex-direction: column;
   gap: 5px;
   pointer-events: none;
+  contain: layout style;
 }
 
 .combat-hud-top > * {
@@ -957,7 +971,7 @@ html[data-theme='dark'] .map-parchment-table::before {
   background: rgba(84, 22, 10, 0.92);
 }
 
-/* Bottom Hammered Bronze Command Tablet Hand */
+/* Bottom Hammered Bronze Command Tablet Hand — ZERO filter:drop-shadow for 60 FPS Android WebView compositing! */
 .combat-hand-dock {
   position: absolute;
   left: 0;
@@ -969,6 +983,7 @@ html[data-theme='dark'] .map-parchment-table::before {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  contain: layout style;
 }
 
 .command-hand-row {
@@ -990,28 +1005,27 @@ html[data-theme='dark'] .map-parchment-table::before {
   min-width: 0;
   overflow: hidden;
   min-height: 132px;
-  padding: 15px 15px 14px;
+  padding: 17px 15px 16px;
   background: url('/art/card_frame_bronze.webp') center/100% 100% no-repeat;
   border: none;
+  border-radius: 6px;
   color: #1f0e04;
   text-align: center;
   cursor: pointer;
-  transition: transform 0.14s cubic-bezier(0.22, 1.35, 0.36, 1), filter 0.14s ease;
-  filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.5));
+  transition: transform 0.12s ease;
 }
 
 .bronze-tablet-card:active:not(:disabled) {
-  transform: translateY(4px) scale(0.95);
+  transform: translateY(3px) scale(0.96);
 }
 
 .bronze-tablet-card.selected {
-  transform: translateY(-12px) scale(1.05);
-  filter: drop-shadow(0 0 14px rgba(255, 206, 82, 0.98));
+  transform: translateY(-10px) scale(1.04);
+  outline: 2.5px solid #ffd56b;
 }
 
 .bronze-tablet-card:disabled {
-  opacity: 0.52;
-  filter: grayscale(0.5) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
+  opacity: 0.56;
 }
 
 .tablet-cost-row {
@@ -1021,10 +1035,10 @@ html[data-theme='dark'] .map-parchment-table::before {
 }
 
 .tablet-cost-pill {
-  padding: 2px 6px;
+  padding: 1px 6px;
   border-radius: 99px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   color: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
@@ -1034,17 +1048,25 @@ html[data-theme='dark'] .map-parchment-table::before {
 
 .tablet-name {
   font-family: var(--font-display);
-  font-size: 9.8px;
+  font-size: 9.4px;
   font-weight: 800;
-  line-height: 1.12;
+  line-height: 1.08;
   color: #1e0d03;
-  margin-top: 2px;
+  margin-top: 1px;
   width: 100%;
   overflow-wrap: break-word;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.tablet-tag {
+  font-size: 8.4px;
+  font-weight: 800;
+  color: #5c3515;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
 }
 
 /* Compact 360dp phone optimization (e.g. Redmi 17 720x1600 @ 320dpi) */
@@ -1067,28 +1089,24 @@ html[data-theme='dark'] .map-parchment-table::before {
     gap: 4px;
   }
   .bronze-tablet-card {
-    min-height: 120px;
-    padding: 12px 10px 11px;
+    min-height: 126px;
+    padding: 16px 14px 16px;
+  }
+  .bronze-tablet-card .emblem-medallion {
+    width: 30px !important;
+    height: 30px !important;
   }
   .tablet-name {
-    font-size: 9px;
-    line-height: 1.1;
+    font-size: 8.6px;
+    line-height: 1.06;
   }
   .tablet-tag {
-    font-size: 8.5px;
+    font-size: 7.6px;
   }
   .ultimate-lever-btn {
     min-height: 36px;
     font-size: 11px;
   }
-}
-
-.tablet-tag {
-  font-size: 9.2px;
-  font-weight: 800;
-  color: #5c3515;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
 }
 
 /* ============================================================================
@@ -1118,8 +1136,7 @@ html[data-theme='dark'] .map-parchment-table::before {
   position: absolute;
   inset: 0;
   z-index: 60;
-  background: rgba(10, 8, 8, 0.78);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 8, 6, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;

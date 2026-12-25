@@ -62,9 +62,20 @@ export function generateBiomeMap(seed: number, biomeIndex: number): MapNode[] {
         type = rng.pick(pool);
       }
 
-      const xSpan = colCount === 1 ? 0.5 : 0.2 + (0.6 * col) / (colCount - 1);
-      const jitterX = colCount === 1 ? 0 : (rng.next() - 0.5) * 0.06;
-      const yNorm = 0.87 - (row / (rows - 1)) * 0.76; // Bottom (0.87) up to Boss at top (0.11)
+      // Clean symmetric non-overlapping column positions (zero horizontal label collisions on 360dp!)
+      const xNorm =
+        colCount === 1
+          ? 0.5
+          : colCount === 2
+            ? col === 0
+              ? 0.28
+              : 0.72
+            : col === 0
+              ? 0.18
+              : col === 1
+                ? 0.5
+                : 0.82;
+      const yNorm = 0.90 - (row / (rows - 1)) * 0.81; // Bottom (0.90) up to Boss at top (0.09)
 
       const label =
         type === 'boss'
@@ -76,7 +87,7 @@ export function generateBiomeMap(seed: number, biomeIndex: number): MapNode[] {
         biomeIndex,
         row,
         col,
-        xNorm: Math.max(0.15, Math.min(0.85, xSpan + jitterX)),
+        xNorm,
         yNorm,
         type,
         label,

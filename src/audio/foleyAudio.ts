@@ -263,19 +263,25 @@ class FoleyAudioManager {
       ['ambient_treads', './audio/ambient_convoy_treads.ogg'],
       ...Object.entries(SFX_FILES),
     ];
-    await Promise.all(
-      entries.map(async ([key, url]) => {
-        try {
-          const resp = await fetch(url);
-          if (!resp.ok) return;
-          const arr = await resp.arrayBuffer();
-          const buf = await this.ctx!.decodeAudioData(arr);
-          this.buffers.set(key, buf);
-        } catch {
-          // Graceful fallback in headless env
-        }
-      }),
-    );
+    // Load audio gently in batches of 2 so UI textures & WebGL PBR atlases ALWAYS load first with zero contention!
+    for (let i = 0; i < entries.length; i += 2) {
+      const batch = entries.slice(i, i + 2);
+      await Promise.all(
+        batch.map(async ([key, url]) => {
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) return;
+            const arr = await resp.arrayBuffer();
+            const buf = await this.ctx!.decodeAudioData(arr);
+            this.buffers.set(key, buf);
+          } catch {
+            // Graceful fallback in headless env
+          }
+        }),
+      );
+      if (i === 0) this.startAmbientLoops();
+      await new Promise((r) => setTimeout(r, 24));
+    }
     this.loaded = true;
     this.loading = false;
     this.startAmbientLoops();

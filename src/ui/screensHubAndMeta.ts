@@ -285,17 +285,17 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
 
     ${
       offline.brassEarned > 0
-        ? `<div class="sandstone-plate" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <div style="display:flex;align-items:center;gap:9px">
-              ${emblemHtml(29, 40)}
-              <div>
-                <div style="font-weight:800;font-size:14px">Offline Guild Brass</div>
-                <div style="font-size:12.5px;color:var(--teal-oasis);font-weight:800">+${offline.brassEarned} Brass (${offline.elapsedMinutes}m)</div>
+        ? `<div class="sandstone-plate" style="padding:9px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              ${emblemHtml(29, 36)}
+              <div style="min-width:0">
+                <div style="font-weight:800;font-size:13px;white-space:nowrap">Offline Brass</div>
+                <div style="font-size:12px;color:var(--teal-oasis);font-weight:800;white-space:nowrap">+${offline.brassEarned} B (${offline.elapsedMinutes}m)</div>
               </div>
             </div>
-            <div style="display:flex;gap:6px">
-              <button class="brass-clasp sandstone compact" data-action="claim-offline" data-double="0">Claim</button>
-              <button class="brass-clasp teal compact" data-action="claim-offline" data-double="1">2× Ad</button>
+            <div style="display:flex;gap:5px;flex-shrink:0">
+              <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:5px 10px" data-action="claim-offline" data-double="0">Claim</button>
+              <button class="brass-clasp teal compact" style="white-space:nowrap;padding:5px 10px" data-action="claim-offline" data-double="1">2× Ad</button>
             </div>
           </div>`
         : ''
@@ -331,7 +331,7 @@ export function renderHub(save: SaveData, ui: HubUiState): string {
               <div style="flex:1;text-align:center">
                 <div style="font-family:var(--font-display);font-weight:800;font-size:17px">${esc(loco.name)}</div>
                 <div style="font-size:12.5px;color:var(--teal-oasis);font-weight:800">${esc(loco.traitName)}</div>
-                <div style="font-size:12.5px;color:var(--ink-secondary);font-weight:700;margin-top:2px">
+                <div style="font-size:11.5px;color:var(--ink-secondary);font-weight:700;margin-top:2px;white-space:nowrap">
                   HP ${loco.baseHp} · STM ${loco.steamOutput} · RAM ${loco.ramDamage} · ${getMaxCarriagesForRun(save, loco.id)} Cars
                 </div>
               </div>
@@ -403,7 +403,7 @@ export function renderDrydock(save: SaveData, priceText: string): string {
                 <div style="font-family:var(--font-display);font-weight:800;font-size:15px">Remove Ads Charter</div>
                 <div style="font-size:12.5px;color:var(--ink-secondary)">No Banner or Interstitial ads permanently.</div>
               </div>
-              <button class="brass-clasp teal compact" data-action="buy-remove-ads">${esc(priceText)}</button>
+              <button class="brass-clasp teal compact" style="white-space:nowrap;flex-shrink:0" data-action="buy-remove-ads">${esc(priceText)}</button>
             </div>`
           : `<div class="recess-panel" style="padding:9px 12px;font-size:13px;font-weight:800;color:var(--ok-emerald);display:flex;align-items:center;justify-content:center;gap:8px">
               ${guiIconHtml('check', 20)}<span>Remove Ads Charter Active</span>
@@ -573,20 +573,20 @@ export function renderDailyRewards(save: SaveData): string {
         const isCurrent = idx === currentDayIdx;
         const isPast = idx < currentDayIdx;
         return `<div class="item-row-card" style="border-color:${isCurrent ? 'var(--teal-oasis)' : 'var(--border-brass)'}">
-          ${emblemHtml(r.iconIndex, 42)}
-          <div style="flex:1">
-            <div style="font-weight:800;font-size:14px">${esc(r.title)}</div>
-            <div style="font-size:12.5px;color:var(--teal-oasis);font-weight:800">${esc(r.bonusLabel)}</div>
+          ${emblemHtml(r.iconIndex, 38)}
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:800;font-size:13px">${esc(r.title)}</div>
+            <div style="font-size:12px;color:var(--teal-oasis);font-weight:800">${esc(r.bonusLabel)}</div>
           </div>
           ${
             isPast
               ? guiIconHtml('check', 26)
               : isCurrent && canClaim
-                ? `<div style="display:flex;gap:5px">
-                    <button class="brass-clasp sandstone compact" data-action="claim-daily" data-double="0">Claim</button>
-                    <button class="brass-clasp teal compact" data-action="claim-daily" data-double="1">2× Ad</button>
+                ? `<div style="display:flex;gap:5px;flex-shrink:0">
+                    <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:5px 9px" data-action="claim-daily" data-double="0">Claim</button>
+                    <button class="brass-clasp teal compact" style="white-space:nowrap;padding:5px 9px" data-action="claim-daily" data-double="1">2× Ad</button>
                   </div>`
-                : `<span style="font-size:12px;font-weight:800;color:var(--ink-muted)">Day ${r.day}</span>`
+                : `<span style="font-size:12px;font-weight:800;color:var(--ink-muted);white-space:nowrap">Day ${r.day}</span>`
           }
         </div>`;
       }).join('')}
@@ -725,17 +725,17 @@ export function renderSettings(save: SaveData, ui: HubUiState): string {
       <div class="sandstone-plate" style="padding:13px;display:flex;flex-direction:column;gap:9px">
         ${
           !save.removeAdsOwned
-            ? `<button class="brass-clasp teal" data-action="buy-remove-ads">Remove Ads Charter — ${esc(ui.removeAdsPrice)}</button>`
+            ? `<button class="brass-clasp teal" style="white-space:nowrap;font-size:13px" data-action="buy-remove-ads">Remove Ads — ${esc(ui.removeAdsPrice)}</button>`
             : `<div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:13.5px;font-weight:800;color:var(--ok-emerald)">${guiIconHtml('check', 20)}<span>Remove Ads Owned</span></div>`
         }
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <button class="brass-clasp sandstone compact" data-action="cloud-sync">${guiIconHtml('loop', 18)}<span>Cloud Sync</span></button>
-          <button class="brass-clasp sandstone compact" data-action="restore-purchases">${guiIconHtml('check', 18)}<span>Restore IAP</span></button>
+          <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:6px 8px" data-action="cloud-sync">${guiIconHtml('loop', 16)}<span>Cloud Sync</span></button>
+          <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:6px 8px" data-action="restore-purchases">${guiIconHtml('check', 16)}<span>Restore</span></button>
         </div>
         <div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);text-align:center">${esc(ui.cloudStatus)}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <button class="brass-clasp sandstone compact" data-action="rate-app">${guiIconHtml('seal', 18)}<span>Rate App</span></button>
-          <button class="brass-clasp sandstone compact" data-action="replay-cinematic">${guiIconHtml('play', 18)}<span>Intro VO</span></button>
+          <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:6px 8px" data-action="rate-app">${guiIconHtml('seal', 16)}<span>Rate App</span></button>
+          <button class="brass-clasp sandstone compact" style="white-space:nowrap;padding:6px 8px" data-action="replay-cinematic">${guiIconHtml('play', 16)}<span>Intro VO</span></button>
         </div>
         <button class="brass-clasp sandstone compact" data-action="open-privacy">${guiIconHtml('scroll', 18)}<span>Privacy Policy</span></button>
         ${

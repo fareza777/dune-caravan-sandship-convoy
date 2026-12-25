@@ -43,7 +43,7 @@ import {
   startNewExpedition,
 } from './engine/saveSystem';
 import { nativeBridge } from './platform/nativeBridge';
-import { WebGLConvoyRenderer } from './renderer/webglConvoyRenderer';
+import { preloadCombatAssets, WebGLConvoyRenderer } from './renderer/webglConvoyRenderer';
 import {
   CINEMATIC_SCENES,
   renderAbout,
@@ -137,6 +137,7 @@ class DuneCaravanApp {
   private lastHudKey = '';
   private lastTacticalKey = '';
   private lastHandKey = '';
+  private lastSynHtml = '';
   private draggingCarIndex: number | null = null;
   private draggingHoverIndex: number | null = null;
   private draggingLocoStartX: number | null = null;
@@ -309,6 +310,9 @@ class DuneCaravanApp {
     void nativeBridge.setBannerVisible(allowBanner, this.save.removeAdsOwned);
 
     this.render();
+    if (next === 'hub' || next === 'map') {
+      void preloadCombatAssets().catch(() => {});
+    }
     if (next === 'combat') {
       this.attachCombatCanvas();
     }
@@ -1454,6 +1458,7 @@ class DuneCaravanApp {
     this.lastHudKey = '';
     this.lastTacticalKey = '';
     this.lastHandKey = '';
+    this.lastSynHtml = '';
 
     const FIXED_DT = 1 / 60;
 
@@ -1627,7 +1632,11 @@ class DuneCaravanApp {
         if (snap.activeBuffs.dustScreenTimer > 0) chips.push(`<span class="synergy-chip">DUST ${snap.activeBuffs.dustScreenTimer.toFixed(0)}s</span>`);
         if (snap.activeBuffs.ramSurgeTimer > 0) chips.push(`<span class="synergy-chip">RAM ${snap.activeBuffs.ramSurgeTimer.toFixed(0)}s</span>`);
         if (snap.activeBuffs.overpressureTimer > 0) chips.push(`<span class="synergy-chip">OVERDRIVE ${snap.activeBuffs.overpressureTimer.toFixed(0)}s</span>`);
-        synBar.innerHTML = chips.join('');
+        const synHtml = chips.join('');
+        if (synHtml !== this.lastSynHtml) {
+          this.lastSynHtml = synHtml;
+          synBar.innerHTML = synHtml;
+        }
       }
     }
     if (tacticalKey !== this.lastTacticalKey) {
@@ -1760,6 +1769,15 @@ class DuneCaravanApp {
       ${showWebAdPreview ? `<div class="safe-ad-spacer">AdMob Safe-Area Banner Slot</div>` : ''}
     </div>`;
     this.mountToastOnly();
+
+    // Auto-scroll Expedition Map parchment smoothly to the currently available row!
+    if (this.screen === 'map') {
+      const box = document.getElementById('map-scroll-box');
+      const avail = box?.querySelector('.map-pin.available') as HTMLElement | null;
+      if (box && avail) {
+        box.scrollTop = Math.max(0, avail.offsetTop - box.clientHeight * 0.62);
+      }
+    }
   }
 }
 
