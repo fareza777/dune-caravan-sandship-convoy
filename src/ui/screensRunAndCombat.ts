@@ -153,6 +153,13 @@ export function renderExpeditionMap(
   </div>`;
 }
 
+const COMPACT_BIOME_NAMES: Record<string, string> = {
+  salt_flats: 'Salt Flats',
+  red_canyon: 'Red Canyon',
+  obsidian_ridge: 'Obsidian Ridge',
+  citadel_oasis: 'Citadel Oasis',
+};
+
 export function renderCombatShell(
   run: ActiveRunState,
   snap: CombatSnapshot,
@@ -161,6 +168,7 @@ export function renderCombatShell(
   victoryDraft: { item: AnyCatalogItem; synergyHint: string | null }[] | null,
 ): string {
   const biome = BIOMES[run.biomeIndex % BIOMES.length];
+  const shortBiome = COMPACT_BIOME_NAMES[biome.id] ?? biome.name;
   const isFive = snap.handOrderIds.length >= 5;
   const ultReady = snap.ultimateCharge >= 100;
 
@@ -169,15 +177,15 @@ export function renderCombatShell(
     <canvas id="combat-fx-canvas" class="combat-canvas-layer"></canvas>
 
     <div class="combat-hud-top">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-        <div class="brass-pill combat-wave-pill" style="font-size:12px;padding:5px 10px">
-          ${snap.isBossFight ? `BOSS P${snap.bossPhase}: ${esc(snap.bossName)}` : `${esc(biome.name)} · W${snap.waveIndex}/${snap.totalWaves}`}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+        <div class="brass-pill combat-wave-pill" style="font-size:11.5px;padding:4px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:146px">
+          ${snap.isBossFight ? `BOSS P${snap.bossPhase}` : `${esc(shortBiome)} · W${snap.waveIndex}/${snap.totalWaves}`}
         </div>
-        <div style="display:flex;gap:5px;align-items:center">
-          <span class="brass-pill combat-brass-pill" style="font-size:11.5px;padding:5px 8px">${run.tradeBrass} B</span>
-          <button class="brass-clasp sandstone compact combat-stance-btn" style="min-height:34px;padding:4px 8px;font-size:11px" data-action="combat-stance" title="Cycle Formation Stance">${STANCE_LABELS[snap.stance] ?? 'TIGHT'}</button>
-          <button class="brass-clasp sandstone compact combat-speed-btn" style="min-height:34px;padding:4px 8px;font-size:11px" data-action="combat-speed">${snap.speedMultiplier}×</button>
-          <button class="brass-clasp sandstone icon-only" style="min-height:34px;min-width:34px" data-action="combat-pause" title="Pause">${guiIconHtml('pause', 19)}</button>
+        <div style="display:flex;gap:4px;align-items:center;flex-shrink:0">
+          <span class="brass-pill combat-brass-pill" style="font-size:11px;padding:4px 7px;white-space:nowrap">${run.tradeBrass} B</span>
+          <button class="brass-clasp sandstone compact combat-stance-btn" style="min-height:32px;padding:3px 7px;font-size:10.5px;white-space:nowrap" data-action="combat-stance" title="Cycle Formation Stance">${STANCE_LABELS[snap.stance] ?? 'TIGHT'}</button>
+          <button class="brass-clasp sandstone compact combat-speed-btn" style="min-height:32px;padding:3px 7px;font-size:10.5px;white-space:nowrap" data-action="combat-speed">${snap.speedMultiplier}×</button>
+          <button class="brass-clasp sandstone icon-only" style="min-height:32px;min-width:34px" data-action="combat-pause" title="Pause">${guiIconHtml('pause', 18)}</button>
         </div>
       </div>
 

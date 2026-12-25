@@ -1040,11 +1040,47 @@ html[data-theme='dark'] .map-parchment-table::before {
   color: #1e0d03;
   margin-top: 2px;
   width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Compact 360dp phone optimization (e.g. Redmi 17 720x1600 @ 320dpi) */
+@media (max-width: 390px) {
+  .combat-hud-top {
+    padding: calc(var(--safe-top) + 6px) 8px 6px;
+    gap: 5px;
+  }
+  .sight-tube {
+    padding: 5px 6px;
+  }
+  .sight-tube-header {
+    font-size: 9.8px;
+  }
+  .combat-hand-dock {
+    padding: 4px 5px calc(var(--safe-bottom) + 6px);
+    gap: 5px;
+  }
+  .command-hand-row {
+    gap: 4px;
+  }
+  .bronze-tablet-card {
+    min-height: 120px;
+    padding: 12px 10px 11px;
+  }
+  .tablet-name {
+    font-size: 9px;
+    line-height: 1.1;
+  }
+  .tablet-tag {
+    font-size: 8.5px;
+  }
+  .ultimate-lever-btn {
+    min-height: 36px;
+    font-size: 11px;
+  }
 }
 
 .tablet-tag {

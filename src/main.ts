@@ -342,6 +342,31 @@ class DuneCaravanApp {
       void this.handleAction(action, btn);
     });
 
+    // Graceful Android hardware Back button handler (pause combat / close modal / return to Hub)
+    (window as unknown as { __duneHandleBack?: () => boolean }).__duneHandleBack = () => {
+      if (this.ui.showPrivacyModal) {
+        this.ui.showPrivacyModal = false;
+        this.render();
+        return true;
+      }
+      if (this.ui.compendiumSelectedItem) {
+        this.ui.compendiumSelectedItem = null;
+        this.render();
+        return true;
+      }
+      if (this.screen === 'combat' && this.combat?.status === 'active') {
+        this.combatPaused = !this.combatPaused;
+        this.render();
+        this.attachCombatCanvas();
+        return true;
+      }
+      if (['drydock', 'compendium', 'daily', 'achievements', 'settings', 'about', 'map'].includes(this.screen)) {
+        this.navigate('hub');
+        return true;
+      }
+      return false; // On Hub -> Android moves task cleanly to background
+    };
+
     window.addEventListener('keydown', (ev) => {
       if (this.screen !== 'combat' || !this.combat || this.combatPaused || this.combat.status !== 'active') {
         return;
@@ -1468,7 +1493,7 @@ class DuneCaravanApp {
         if (bBanner) bBanner.remove();
       }
 
-      if (now - this.lastCombatHudTick > 100) {
+      if (now - this.lastCombatHudTick > 150) {
         this.lastCombatHudTick = now;
         this.updateCombatOverlayDom();
       }
@@ -1548,34 +1573,65 @@ class DuneCaravanApp {
       return;
     }
 
-    const temp = document.createElement('div');
-    temp.innerHTML = renderCombatShell(
-      this.save.activeRun,
-      snap,
-      this.selectedHandIdx,
-      this.combatPaused,
-      this.victoryDraft,
-    );
-
     if (hudKey !== this.lastHudKey) {
       this.lastHudKey = hudKey;
-      // Update only data sub-nodes so the Pause button NEVER detaches mid-tap!
-      for (const sel of [
-        '.combat-wave-pill',
-        '.combat-brass-pill',
-        '.combat-stance-btn',
-        '.combat-speed-btn',
-        '.combat-gauges-grid',
-        '.combat-synergy-bar',
-      ]) {
-        const cur = hudTop.querySelector(sel);
-        const nxt = temp.querySelector(sel);
-        if (cur && nxt) cur.innerHTML = nxt.innerHTML;
+      // Zero-GC direct in-place updates for top pills & 3 sight-tube gauges (no full shell HTML re-parse!)
+      const waveEl = hudTop.querySelector('.combat-wave-pill');
+      const brassEl = hudTop.querySelector('.combat-brass-pill');
+      const stanceEl = hudTop.querySelector('.combat-stance-btn');
+      const speedEl = hudTop.querySelector('.combat-speed-btn');
+      const biomeShort: Record<string, string> = {
+        salt_flats: 'Salt Flats',
+        red_canyon: 'Red Canyon',
+        obsidian_ridge: 'Obsidian Ridge',
+        citadel_oasis: 'Citadel Oasis',
+      };
+      const curBiome = BIOMES[this.save.activeRun.biomeIndex % BIOMES.length];
+      if (waveEl) {
+        waveEl.textContent = snap.isBossFight
+          ? `BOSS P${snap.bossPhase}`
+          : `${biomeShort[curBiome.id] ?? curBiome.name} · W${snap.waveIndex}/${snap.totalWaves}`;
+      }
+      if (brassEl) brassEl.textContent = `${this.save.activeRun.tradeBrass} B`;
+      if (stanceEl) {
+        stanceEl.textContent =
+          snap.stance === 'broadside' ? 'SIDE' : snap.stance === 'wedge' ? 'WEDGE' : 'TIGHT';
+      }
+      if (speedEl) speedEl.textContent = `${snap.speedMultiplier}×`;
+
+      const tubes = hudTop.querySelectorAll('.sight-tube');
+      const gaugeVals: [number, number, string][] = [
+        [snap.hullHp, snap.hullMaxHp, `${Math.round(snap.hullHp)}/${Math.round(snap.hullMaxHp)}`],
+        [snap.steam, snap.maxSteam, `${Math.round(snap.steam)}`],
+        [snap.water, snap.maxWater, `${Math.round(snap.water)}`],
+      ];
+      for (let gi = 0; gi < Math.min(3, tubes.length); gi++) {
+        const [val, max, txt] = gaugeVals[gi];
+        const pct = Math.max(0, Math.min(100, (val / Math.max(1, max)) * 100));
+        const valSpan = tubes[gi].querySelector('.sight-tube-header span:last-child');
+        const fillEl = tubes[gi].querySelector('.sight-tube-fill') as HTMLElement | null;
+        if (valSpan) valSpan.textContent = txt;
+        if (fillEl) fillEl.style.width = `${pct.toFixed(1)}%`;
+      }
+
+      const synBar = hudTop.querySelector('.combat-synergy-bar');
+      if (synBar) {
+        const chips: string[] = [];
+        if (this.save.activeRun.isTestRig) chips.push(`<span class="synergy-chip" style="border-color:#4de8de;color:#c2fffc">CODEX TEST RIG</span>`);
+        if (snap.tacticalSlowMo) chips.push(`<span class="synergy-chip" style="border-color:#ffe07a;color:#fff6cc">0.25× SLOW-MO AIM</span>`);
+        if (snap.overheatProgress > 0.25) chips.push(`<span class="synergy-chip warn">VENTING ${Math.round(snap.overheatProgress * 100)}%</span>`);
+        if (snap.slipstreamTimer > 0) chips.push(`<span class="synergy-chip loop">TAILWIND ${snap.slipstreamTimer.toFixed(0)}s</span>`);
+        if (snap.synergy.coolingLoopCount > 0) chips.push(`<span class="synergy-chip loop">${snap.synergy.coolingLoopCount} Loop</span>`);
+        if (snap.lowCoalWarning) chips.push(`<span class="synergy-chip warn">LOW COAL</span>`);
+        if (snap.activeBuffs.sandBrakeTimer > 0) chips.push(`<span class="synergy-chip">ANCHOR ${snap.activeBuffs.sandBrakeTimer.toFixed(0)}s</span>`);
+        if (snap.activeBuffs.dustScreenTimer > 0) chips.push(`<span class="synergy-chip">DUST ${snap.activeBuffs.dustScreenTimer.toFixed(0)}s</span>`);
+        if (snap.activeBuffs.ramSurgeTimer > 0) chips.push(`<span class="synergy-chip">RAM ${snap.activeBuffs.ramSurgeTimer.toFixed(0)}s</span>`);
+        if (snap.activeBuffs.overpressureTimer > 0) chips.push(`<span class="synergy-chip">OVERDRIVE ${snap.activeBuffs.overpressureTimer.toFixed(0)}s</span>`);
+        synBar.innerHTML = chips.join('');
       }
     }
     if (tacticalKey !== this.lastTacticalKey) {
       this.lastTacticalKey = tacticalKey;
-      // Update L/R rudder & Ultimate lever IN PLACE so buttons NEVER detach during 60 FPS ticks!
       const leftBtn = handDock.querySelector('.steer-left-btn') as HTMLButtonElement | null;
       const rightBtn = handDock.querySelector('.steer-right-btn') as HTMLButtonElement | null;
       const ultBtn = handDock.querySelector('.ultimate-lever-btn') as HTMLButtonElement | null;
@@ -1597,6 +1653,14 @@ class DuneCaravanApp {
     }
     if (handKey !== this.lastHandKey) {
       this.lastHandKey = handKey;
+      const temp = document.createElement('div');
+      temp.innerHTML = renderCombatShell(
+        this.save.activeRun,
+        snap,
+        this.selectedHandIdx,
+        this.combatPaused,
+        this.victoryDraft,
+      );
       for (const sel of ['.combat-armed-slot', '.combat-cards-wrap']) {
         const cur = handDock.querySelector(sel);
         const nxt = temp.querySelector(sel);
