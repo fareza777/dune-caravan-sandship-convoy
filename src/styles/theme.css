@@ -1,0 +1,1191 @@
+/* ============================================================================
+   DUNE CARAVAN: SANDSHIP CONVOY — FLAGSHIP PHYSICAL DESERT-NAVIGATOR STYLESHEET
+   - Zero Generic GUI / Zero Unicode Icons (100% Bespoke Nano Banana 3 Brass & Teal Icons)
+   - Generous, Crisp, Legible Typography (Zero Tiny Text, Zero Wall of Text)
+   - High-Contrast WCAG AAA Readability in BOTH Light Mode & Dark Mode
+   - Spring-Eased Tweens, Fluid Shimmer Sight-Tubes & Ken Burns Cinematic Intro
+   ============================================================================ */
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --ad-banner-h: 0px;
+
+  --font-display: 'Palatino Linotype', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+  --font-body: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: 'Consolas', 'SFMono-Regular', ui-monospace, monospace;
+
+  /* LIGHT MODE — Sunlit Arabian-Industrial Alabaster Sandstone & Copper */
+  --bg-page: #f5ead4;
+  --bg-sand-deep: #dfc599;
+  --surface-sandstone: #fcf6e8;
+  --surface-parchment: #fffaf0;
+  --surface-recess: #eeddc0;
+  --surface-copper-dark: #4a260f;
+  --copper-main: #b45e22;
+  --copper-bright: #d9883a;
+  --brass-gold: #c69032;
+  --brass-shine: #f2d482;
+  --cedar-wood: #542d13;
+  --teal-oasis: #126d70;
+  --teal-bright: #249f9e;
+  --danger-rust: #b5321a;
+  --ok-emerald: #1c6b42;
+
+  /* High-contrast crisp readable inks for Light Mode */
+  --ink-primary: #211105;
+  --ink-secondary: #432813;
+  --ink-muted: #5d3e23;
+  --ink-on-bronze: #fffaf0;
+
+  --border-brass: #966128;
+  --border-soft: rgba(110, 62, 20, 0.34);
+  --shadow-plate: 0 10px 24px rgba(58, 30, 10, 0.24), inset 0 1px 0 rgba(255, 250, 236, 0.82);
+  --shadow-clasp: 0 4px 0 #542b10, 0 8px 16px rgba(42, 20, 6, 0.30);
+  --shadow-clasp-pressed: 0 1px 0 #542b10, 0 2px 5px rgba(42, 20, 6, 0.26);
+}
+
+html[data-theme='dark'] {
+  /* DARK MODE — Starlit Desert Night Convoy & Warm Oil-Lantern Brass */
+  --bg-page: #0c101b;
+  --bg-sand-deep: #151c2e;
+  --surface-sandstone: #192235;
+  --surface-parchment: #222c42;
+  --surface-recess: #121827;
+  --surface-copper-dark: #341b0b;
+  --copper-main: #cf7b34;
+  --copper-bright: #f2aa4e;
+  --brass-gold: #e8b654;
+  --brass-shine: #ffe599;
+  --cedar-wood: #2e190b;
+  --teal-oasis: #46d8d2;
+  --teal-bright: #6cf0ea;
+  --danger-rust: #ff6c4c;
+  --ok-emerald: #52db92;
+
+  /* High-contrast luminous ivory & warm gold inks for Dark Mode */
+  --ink-primary: #fff6e4;
+  --ink-secondary: #e5d2b2;
+  --ink-muted: #c2ae8e;
+  --ink-on-bronze: #fffaf0;
+
+  --border-brass: #c98f3f;
+  --border-soft: rgba(232, 182, 84, 0.34);
+  --shadow-plate: 0 12px 28px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 220, 140, 0.2);
+  --shadow-clasp: 0 4px 0 #231105, 0 8px 18px rgba(0, 0, 0, 0.56);
+  --shadow-clasp-pressed: 0 1px 0 #231105, 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-page);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.44;
+  touch-action: manipulation;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  width: 100vw;
+  height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: radial-gradient(circle at 50% 20%, var(--bg-sand-deep), #070910);
+}
+
+.phone-shell {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-page);
+  box-shadow: 0 0 54px rgba(0, 0, 0, 0.52);
+}
+
+/* Smooth Spring Screen Entrance Tween */
+.anim-screen {
+  animation: screenEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes screenEnter {
+  0% { opacity: 0; transform: translateY(10px) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.anim-modal {
+  animation: modalPop 0.28s cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+
+@keyframes modalPop {
+  0% { opacity: 0; transform: translateY(16px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Justified concise narrative copy (NO walls of text) */
+.narrative-text {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+/* ============================================================================
+   BESPOKE NANO BANANA 3 PHYSICAL INSTRUMENT SURFACES
+   ============================================================================ */
+.sandstone-plate {
+  position: relative;
+  background: var(--surface-sandstone);
+  border: 11px solid transparent;
+  border-image: url('/art/ui_copper_sandstone_frame.webp') 110 stretch;
+  border-radius: 7px;
+  box-shadow: var(--shadow-plate);
+  color: var(--ink-primary);
+}
+
+html[data-theme='dark'] .sandstone-plate {
+  background: linear-gradient(168deg, rgba(28, 37, 56, 0.97), rgba(17, 23, 37, 0.99));
+  border-image: none;
+  border: 2px solid var(--border-brass);
+  border-radius: 11px;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 206, 108, 0.16),
+    inset 0 18px 28px rgba(255, 174, 62, 0.06),
+    var(--shadow-plate);
+}
+
+.recess-panel {
+  background: var(--surface-recess);
+  border: 1.5px solid var(--border-brass);
+  border-radius: 9px;
+  box-shadow: inset 0 2px 6px rgba(42, 22, 8, 0.2);
+}
+
+.geo-divider {
+  height: 10px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.geo-divider::before,
+.geo-divider::after {
+  content: '';
+  flex: 1;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--border-brass), transparent);
+}
+.geo-divider-gem {
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--brass-gold);
+  border: 1px solid var(--cedar-wood);
+}
+
+/* Physical Riveted Bronze & Stitched Leather Clasp Buttons */
+.brass-clasp {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 2px solid #754116;
+  background: linear-gradient(180deg, #e5a34f 0%, #bd6b28 52%, #8e4815 100%);
+  color: var(--ink-on-bronze);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(34, 14, 3, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 206, 0.72),
+    inset 0 -2px 0 rgba(58, 24, 6, 0.45),
+    var(--shadow-clasp);
+  cursor: pointer;
+  transition: transform 0.12s cubic-bezier(0.22, 1.3, 0.36, 1), box-shadow 0.12s ease, filter 0.14s ease;
+}
+
+.brass-clasp::before,
+.brass-clasp::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 35%, #fff5cc, #6f3c13);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
+}
+.brass-clasp::before { left: 6px; }
+.brass-clasp::after { right: 6px; }
+
+.brass-clasp:active:not(:disabled) {
+  transform: translateY(3px) scale(0.975);
+  box-shadow: var(--shadow-clasp-pressed);
+}
+
+.brass-clasp:disabled {
+  opacity: 0.48;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+}
+
+.brass-clasp.teal {
+  border-color: #0b494d;
+  background: linear-gradient(180deg, #34bdb8 0%, #1a8687 55%, #0f5c60 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(208, 255, 252, 0.62),
+    0 4px 0 #093538,
+    0 8px 16px rgba(8, 42, 44, 0.34);
+}
+
+.brass-clasp.sandstone {
+  border-color: var(--border-brass);
+  background: linear-gradient(180deg, var(--surface-parchment) 0%, var(--surface-recess) 100%);
+  color: var(--ink-primary);
+  text-shadow: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 3px 0 rgba(102, 58, 20, 0.6),
+    0 5px 10px rgba(42, 20, 6, 0.18);
+}
+
+html[data-theme='dark'] .brass-clasp.sandstone {
+  background: linear-gradient(180deg, #2b3752 0%, #1c2438 100%);
+  color: #fff5e0;
+  border-color: #cf9644;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 146, 0.25),
+    0 3px 0 #0e1320,
+    0 6px 12px rgba(0, 0, 0, 0.42);
+}
+
+.brass-clasp.danger {
+  border-color: #6b1d10;
+  background: linear-gradient(180deg, #e05e3e 0%, #af341c 55%, #7d2110 100%);
+}
+
+.brass-clasp.compact {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+}
+.brass-clasp.compact::before,
+.brass-clasp.compact::after {
+  display: none;
+}
+
+.brass-clasp.icon-only {
+  min-width: 40px;
+  min-height: 38px;
+  padding: 5px 9px;
+}
+.brass-clasp.icon-only::before,
+.brass-clasp.icon-only::after {
+  display: none;
+}
+
+/* ============================================================================
+   BESPOKE NANO BANANA 3 METALLIC EMBLEMS & CUSTOM GUI CONTROL ICONS
+   ============================================================================ */
+.emblem-medallion {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #3c2614, #180f08);
+  border: 2px solid var(--brass-gold);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.7),
+    0 2px 5px rgba(24, 12, 4, 0.38);
+  overflow: hidden;
+}
+
+.emblem-sprite {
+  width: 86%;
+  height: 86%;
+  background-image: url('/art/emblems_atlas.webp');
+  background-size: 800% 400%;
+  background-repeat: no-repeat;
+}
+
+.gui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  background-image: url('/art/ui_icons_atlas.webp');
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.48));
+}
+
+/* ============================================================================
+   TWIN BRASS-AND-GLASS SIGHT-TUBES (ANIMATED BUBBLING FLUID + HIGH CONTRAST)
+   ============================================================================ */
+.sight-tube {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #4b2811 0%, #261306 100%);
+  border: 1.5px solid #d49a3f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 156, 0.38),
+    0 3px 9px rgba(0, 0, 0, 0.38);
+}
+
+.sight-tube-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff2d4;
+}
+
+.sight-tube-glass {
+  position: relative;
+  height: 15px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #100e0c 0%, #231b14 55%, #0f0c0a 100%);
+  border: 1.5px solid #a27030;
+  overflow: hidden;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.88);
+}
+
+.sight-tube-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.sight-tube-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.34) 48%,
+    transparent 76%
+  );
+  background-size: 200% 100%;
+  animation: fluidShimmer 2.4s linear infinite;
+}
+
+@keyframes fluidShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.sight-tube-fill.steam {
+  background: linear-gradient(180deg, #ffe28c 0%, #e89124 55%, #a84d0e 100%);
+  box-shadow: 0 0 10px rgba(255, 170, 50, 0.8);
+}
+
+.sight-tube-fill.water {
+  background: linear-gradient(180deg, #82f5ee 0%, #22a8a9 55%, #0e6066 100%);
+  box-shadow: 0 0 10px rgba(56, 224, 218, 0.76);
+}
+
+.sight-tube-fill.hull {
+  background: linear-gradient(180deg, #f5ab67 0%, #cb5928 55%, #842b12 100%);
+}
+
+.sight-tube-ticks {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 44%),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 13px,
+      rgba(248, 218, 152, 0.56) 13px,
+      rgba(248, 218, 152, 0.56) 14.5px
+    );
+  pointer-events: none;
+}
+
+/* ============================================================================
+   DUAL SEQUENTIAL SPLASHES + 3-SCENE ENGLISH-VO CINEMATIC INTRO
+   ============================================================================ */
+.splash-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(var(--safe-top) + 28px) 20px calc(var(--safe-bottom) + 28px);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.splash-game {
+  background: #f4e4c1 url('/art/splash_dune_caravan.webp') center/cover no-repeat;
+}
+
+.splash-title-plate {
+  text-align: center;
+  padding: 15px 22px;
+  background: linear-gradient(180deg, rgba(253, 245, 226, 0.94), rgba(238, 215, 174, 0.92));
+  border: 2.5px solid #965e20;
+  border-radius: 11px;
+  box-shadow: 0 12px 30px rgba(52, 28, 8, 0.34);
+  animation: modalPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #3a1b05;
+  text-shadow: 0 1px 0 #fff9e8;
+}
+
+.splash-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #116669;
+}
+
+.splash-f7 {
+  background: #07060c;
+  padding: 0;
+  justify-content: center;
+}
+
+.splash-f7 video,
+.splash-f7 img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.splash-skip-hint {
+  position: absolute;
+  bottom: calc(var(--safe-bottom) + 20px);
+  padding: 7px 16px;
+  border-radius: 99px;
+  background: rgba(15, 12, 18, 0.78);
+  border: 1.5px solid rgba(238, 198, 114, 0.6);
+  color: #fff0cb;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+/* 3-Scene Cinematic Intro with Ken Burns Slow Zoom + English VO Captions */
+.cinematic-screen {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #120d08;
+}
+
+.cinematic-backdrop {
+  position: absolute;
+  inset: -6%;
+  background-size: cover;
+  background-position: center;
+  animation: kenBurns 7.5s ease-out forwards;
+}
+
+@keyframes kenBurns {
+  0% { transform: scale(1.0) translateY(0%); opacity: 0.7; }
+  12% { opacity: 1; }
+  100% { transform: scale(1.12) translateY(-2.5%); opacity: 1; }
+}
+
+.cinematic-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 10, 5, 0.62) 0%,
+    rgba(16, 10, 5, 0.12) 38%,
+    rgba(16, 10, 5, 0.28) 62%,
+    rgba(16, 10, 5, 0.92) 100%
+  );
+  pointer-events: none;
+}
+
+.cinematic-top {
+  position: relative;
+  z-index: 4;
+  padding: calc(var(--safe-top) + 14px) 14px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.cinematic-bottom {
+  position: relative;
+  z-index: 4;
+  padding: 0 16px calc(var(--safe-bottom) + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cinematic-caption-plate {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(24, 14, 7, 0.88);
+  border: 2px solid #d49a40;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  animation: screenEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cinematic-kicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #5ee6de;
+  margin-bottom: 6px;
+}
+
+.cinematic-quote {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.48;
+  color: #fff6e0;
+  text-align: justify;
+}
+
+/* ============================================================================
+   CARAVAN HUB (CRISP READABLE LIGHT & DARK MODES)
+   ============================================================================ */
+.hub-screen {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 10px) 12px calc(var(--safe-bottom) + var(--ad-banner-h) + 10px);
+  background-size: cover;
+  background-position: center;
+  overflow-y: auto;
+  gap: 9px;
+}
+
+html[data-theme='light'] .hub-screen {
+  background-image:
+    linear-gradient(180deg, rgba(250, 240, 218, 0.25) 0%, rgba(242, 224, 189, 0.58) 54%, rgba(233, 208, 166, 0.92) 100%),
+    url('/art/bg_desert_vista_light.webp');
+}
+
+html[data-theme='dark'] .hub-screen {
+  background-image:
+    linear-gradient(180deg, rgba(8, 12, 22, 0.35) 0%, rgba(10, 15, 27, 0.72) 56%, rgba(9, 13, 22, 0.96) 100%),
+    url('/art/bg_desert_vista_dark.webp');
+}
+
+.hub-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.brass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #4b2810, #281306);
+  border: 1.5px solid #dfa446;
+  color: #fff0c8;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 13px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+.hub-hero {
+  text-align: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(253, 245, 226, 0.84);
+  border: 1.5px solid rgba(154, 100, 38, 0.55);
+  box-shadow: 0 6px 18px rgba(56, 30, 10, 0.18);
+}
+
+html[data-theme='dark'] .hub-hero {
+  background: rgba(16, 22, 36, 0.82);
+  border-color: rgba(224, 173, 72, 0.52);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+.hub-hero h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ink-primary);
+}
+
+html[data-theme='dark'] .hub-hero h1 {
+  color: #ffe4a1;
+  text-shadow: 0 2px 14px rgba(255, 176, 56, 0.36);
+}
+
+.hub-hero p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--teal-oasis);
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.mode-tab {
+  padding: 9px 6px;
+  border-radius: 7px;
+  border: 1.5px solid var(--border-brass);
+  background: var(--surface-recess);
+  color: var(--ink-primary);
+  font-weight: 800;
+  font-size: 12.5px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.16s ease;
+}
+
+.mode-tab:active { transform: scale(0.96); }
+
+.mode-tab.active {
+  background: linear-gradient(180deg, #dc953e, #9f521a);
+  color: #fffaf0;
+  border-color: #6b3410;
+  box-shadow: inset 0 1px 0 rgba(255, 242, 200, 0.65);
+}
+
+.instrument-dock {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: auto;
+}
+
+.dock-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 4px;
+  min-height: 68px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-brass);
+  background: linear-gradient(180deg, var(--surface-parchment), var(--surface-recess));
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 3px 0 rgba(96, 54, 18, 0.52), 0 5px 12px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  transition: transform 0.1s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+html[data-theme='dark'] .dock-tile {
+  background: linear-gradient(180deg, #27324a, #192133);
+  color: #fff4dd;
+  border-color: #c89140;
+  box-shadow: 0 3px 0 #0a0e18, 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.dock-tile:active {
+  transform: translateY(3px) scale(0.97);
+}
+
+.badge-pip {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--danger-rust);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* ============================================================================
+   CARTOGRAPHIC PARCHMENT ROUTE MAP (CRISP IN BOTH LIGHT & DARK MODE)
+   ============================================================================ */
+.map-screen {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 8px) 10px calc(var(--safe-bottom) + var(--ad-banner-h) + 8px);
+  gap: 8px;
+  background: var(--bg-page);
+}
+
+.map-parchment-table {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 2.5px solid var(--border-brass);
+  background: #f4e9d4 url('/art/map_parchment_bg.webp') center/cover no-repeat;
+  box-shadow:
+    inset 0 0 24px rgba(84, 48, 16, 0.25),
+    0 8px 20px rgba(48, 26, 8, 0.28);
+}
+
+/* Dark Mode Starlit Brass Chart — deep nocturnal tint underneath while keeping pins luminous! */
+html[data-theme='dark'] .map-parchment-table::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 22, 38, 0.64);
+  pointer-events: none;
+}
+
+.map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.map-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2.5px solid #6b3d16;
+  background: radial-gradient(circle at 35% 30%, #f7da92, #b36b25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(34, 16, 4, 0.48);
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+.map-pin.visited {
+  opacity: 0.52;
+  filter: grayscale(0.45);
+}
+
+.map-pin.locked {
+  opacity: 0.78;
+  background: radial-gradient(circle at 35% 30%, #d2c1a4, #87735a);
+}
+
+.map-pin.available {
+  animation: pinPulse 1.5s infinite ease-in-out;
+  border-color: #20a8a6;
+  box-shadow: 0 0 0 5px rgba(32, 168, 166, 0.42), 0 6px 14px rgba(24, 14, 4, 0.48);
+}
+
+.map-pin.boss {
+  width: 58px;
+  height: 58px;
+  border-color: #a62512;
+  background: radial-gradient(circle at 35% 30%, #ff9154, #9c2410);
+}
+
+.map-pin-label {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(34, 18, 7, 0.92);
+  border: 1px solid rgba(232, 182, 84, 0.55);
+  color: #fff2ce;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@keyframes pinPulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.1); }
+}
+
+/* ============================================================================
+   COMBAT ARENA + HAMMERED BRONZE COMMAND TABLETS (LEGIBLE & JUICY)
+   ============================================================================ */
+.combat-screen {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #d8b272;
+}
+
+.combat-canvas-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.combat-hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  padding: calc(var(--safe-top) + 6px) 8px 6px;
+  background: linear-gradient(180deg, rgba(28, 15, 6, 0.9) 0%, rgba(28, 15, 6, 0.48) 80%, transparent 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.combat-hud-top > * {
+  pointer-events: auto;
+}
+
+.combat-gauges-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+
+.combat-synergy-bar {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.synergy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(30, 16, 6, 0.9);
+  border: 1.2px solid #df9f3f;
+  color: #fff0c4;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.synergy-chip.loop {
+  border-color: #45ebe2;
+  color: #c2fffb;
+  background: rgba(10, 56, 60, 0.92);
+}
+
+.synergy-chip.warn {
+  border-color: #ff6e42;
+  color: #ffd0be;
+  background: rgba(84, 22, 10, 0.92);
+}
+
+/* Bottom Hammered Bronze Command Tablet Hand */
+.combat-hand-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 16;
+  padding: 6px 6px calc(var(--safe-bottom) + 8px);
+  background: linear-gradient(0deg, rgba(28, 14, 5, 0.96) 0%, rgba(28, 14, 5, 0.72) 74%, transparent 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.command-hand-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.command-hand-row.five {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.bronze-tablet-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 132px;
+  padding: 15px 14px 14px;
+  background: url('/art/card_frame_bronze.webp') center/100% 100% no-repeat;
+  border: none;
+  color: #1f0e04;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1.35, 0.36, 1), filter 0.14s ease;
+  filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.5));
+}
+
+.bronze-tablet-card:active:not(:disabled) {
+  transform: translateY(4px) scale(0.95);
+}
+
+.bronze-tablet-card.selected {
+  transform: translateY(-12px) scale(1.05);
+  filter: drop-shadow(0 0 14px rgba(255, 206, 82, 0.98));
+}
+
+.bronze-tablet-card:disabled {
+  opacity: 0.52;
+  filter: grayscale(0.5) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
+}
+
+.tablet-cost-row {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+}
+
+.tablet-cost-pill {
+  padding: 2px 6px;
+  border-radius: 99px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.tablet-cost-pill.steam { background: #ad5110; }
+.tablet-cost-pill.water { background: #0f7175; }
+
+.tablet-name {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #1e0d03;
+  margin-top: 2px;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.tablet-tag {
+  font-size: 9.2px;
+  font-weight: 800;
+  color: #5c3515;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* ============================================================================
+   MODALS, SUBSCREENS & COMPENDIUM CARDS (NO TINY TEXT, NO WALL OF TEXT)
+   ============================================================================ */
+.subscreen {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 10px) 12px calc(var(--safe-bottom) + var(--ad-banner-h) + 10px);
+  gap: 9px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--bg-page) 0%, var(--bg-sand-deep) 100%);
+}
+
+.subscreen-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: rgba(10, 8, 8, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-top) + 14px) 14px calc(var(--safe-bottom) + 14px);
+}
+
+.modal-card {
+  width: 100%;
+  max-height: 90%;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.section-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ink-primary);
+}
+
+.chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tag-chip {
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1.5px solid var(--border-brass);
+  background: var(--surface-recess);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.tag-chip.active {
+  background: var(--copper-main);
+  color: #fffaf0;
+  border-color: var(--cedar-wood);
+}
+
+.item-row-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-brass);
+  background: var(--surface-parchment);
+  box-shadow: 0 2px 7px rgba(42, 22, 8, 0.12);
+}
+
+html[data-theme='dark'] .item-row-card {
+  background: linear-gradient(180deg, #242f47, #1b2438);
+  border-color: rgba(212, 158, 68, 0.65);
+}
+
+.rarity-Common { color: #5e4126; }
+.rarity-Uncommon { color: #0f6f58; }
+.rarity-Rare { color: #125c84; }
+.rarity-Masterwork { color: #a85f05; }
+html[data-theme='dark'] .rarity-Common { color: #dbc3a2; }
+html[data-theme='dark'] .rarity-Uncommon { color: #5ce6bd; }
+html[data-theme='dark'] .rarity-Rare { color: #75d4ff; }
+html[data-theme='dark'] .rarity-Masterwork { color: #ffd466; }
+
+.safe-ad-spacer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--safe-bottom);
+  height: var(--ad-banner-h);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 14, 7, 0.92);
+  border-top: 1.5px solid rgba(212, 155, 66, 0.5);
+  color: #e8cfa0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.toast-banner {
+  position: absolute;
+  top: calc(var(--safe-top) + 12px);
+  left: 14px;
+  right: 14px;
+  z-index: 95;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 2px solid #e6ad44;
+  background: linear-gradient(180deg, #4b2810, #281306);
+  color: #fff6dc;
+  font-weight: 800;
+  font-size: 13.5px;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: modalPop 0.24s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}

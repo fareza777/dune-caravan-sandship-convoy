@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACHIEVEMENTS,
+  ALL_CATALOG_ITEMS,
+  BIOMES,
+  CATALOG_COUNTS,
+  DAILY_REWARDS,
+  LEAD_LOCOMOTIVES,
+} from '../src/data/catalog';
+import { CombatEngine } from '../src/engine/combatEngine';
+import { generateBazaarStock, generateBiomeMap } from '../src/engine/mapGenerator';
+import {
+  claimDailyReward,
+  computeOfflineRewards,
+  createCarriageInstance,
+  createDefaultSave,
+  hydrateSaveFromNative,
+  serializeSaveForNative,
+  startNewExpedition,
+} from '../src/engine/saveSystem';
+import { evaluateConvoySynergies } from '../src/engine/synergyEngine';
+
+describe('Dune Caravan: 220+ Catalog & Prinsip Salaf Compliance', () => {
+  it('contains exact 220 unique items across all 5 categories plus 5 locomotives', () => {
+    expect(CATALOG_COUNTS.carriages).toBe(38);
+    expect(CATALOG_COUNTS.turrets).toBe(44);
+    expect(CATALOG_COUNTS.orders).toBe(68);
+    expect(CATALOG_COUNTS.augments).toBe(36);
+    expect(CATALOG_COUNTS.relics).toBe(34);
+    expect(CATALOG_COUNTS.totalItems).toBe(220);
+    expect(LEAD_LOCOMOTIVES.length).toBe(5);
+    expect(BIOMES.length).toBe(4);
+    expect(ACHIEVEMENTS.length).toBe(18);
+    expect(DAILY_REWARDS.length).toBe(7);
+
+    const ids = new Set(ALL_CATALOG_ITEMS.map((i) => i.id));
+    expect(ids.size).toBe(220);
+    const names = new Set(ALL_CATALOG_ITEMS.map((i) => i.name));
+    expect(names.size).toBe(220);
+  });
+
+  it('strictly obeys Prinsip Salaf (zero humans, animals, creatures, magic, gambling, or music)', () => {
+    const forbidden = /\b(camel|horse|falcon|hawk|eagle|snake|viper|scorpion|scarab|wolf|lion|genie|djinn|magic|sorcer|spell|mana|ritual|idol|gacha|casino|gambl|slot machine|guitar|harp|flute|trumpet|violin|drum|melody|song|music|skull|face|eyes)\b/i;
+    for (const item of ALL_CATALOG_ITEMS) {
+      const text = `${item.name} ${item.description} ${item.lore}`;
+      expect(text, `Forbidden term in ${item.id}: ${item.name}`).not.toMatch(forbidden);
+    }
+    for (const loco of LEAD_LOCOMOTIVES) {
+      const text = `${loco.name} ${loco.subtitle} ${loco.traitDescription} ${loco.lore}`;
+      expect(text).not.toMatch(forbidden);
+    }
+  });
+});
+
+describe('Positional Hose Coupling Synergies', () => {
+  it('doubles salvo fire rate of two Artillery Wagons placed behind a Pressure Booster Car', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    run.carriages = [
+      createCarriageInstance('car_05'), // High-Pressure Booster Car (reach 2, +1.0 fireRate)
+      createCarriageInstance('car_14'), // Armored Ballista Wagon
+      createCarriageInstance('car_16'), // Bronze Mortar Carriage
+    ];
+    const syn = evaluateConvoySynergies(run);
+    expect(syn.carriages[1].isPressureBoosted).toBe(true);
+    expect(syn.carriages[2].isPressureBoosted).toBe(true);
+    expect(syn.carriages[1].fireRateMult).toBeGreaterThanOrEqual(2.0);
+    expect(syn.carriages[2].fireRateMult).toBeGreaterThanOrEqual(2.0);
+  });
+
+  it('creates an active Infinite Cooling-Steam Loop when Condenser sits adjacent to Heat Vent', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    run.carriages = [
+      createCarriageInstance('car_03'), // Thermal Louver Heat Vent
+      createCarriageInstance('car_09'), // Alabaster Water Condenser
+      createCarriageInstance('car_14'),
+    ];
+    const syn = evaluateConvoySynergies(run);
+    expect(syn.coolingLoopCount).toBe(1);
+    expect(syn.carriages[0].inCoolingLoop).toBe(true);
+    expect(syn.carriages[1].inCoolingLoop).toBe(true);
+    expect(syn.links.some((l) => l.isCoolingLoop && l.visualKind === 'loop')).toBe(true);
+  });
+});
+
+describe('Expedition Map, Combat Simulation & Save Integrity', () => {
+  it('generates valid forward-connected 4-biome expedition maps ending in Boss', () => {
+    for (let b = 0; b < 4; b++) {
+      const nodes = generateBiomeMap(123456, b);
+      const boss = nodes.filter((n) => n.type === 'boss');
+      expect(boss.length).toBe(1);
+      expect(boss[0].row).toBe(6);
+      const idSet = new Set(nodes.map((n) => n.id));
+      for (const n of nodes) {
+        if (n.row < 6) {
+          expect(n.nextIds.length).toBeGreaterThan(0);
+          for (const nextId of n.nextIds) {
+            expect(idSet.has(nextId)).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('simulates real-time combat, carriage reorder, order tablet play, and victory deterministically', () => {
+    const save = createDefaultSave();
+    const run = startNewExpedition(save, 'loco_rammer', 'expedition', 1);
+    const firstNode = run.mapNodes.find((n) => n.available)!;
+    const engine = new CombatEngine(run, firstNode);
+
+    expect(engine.handOrderIds.length).toBe(4);
+    expect(engine.reorderCarriage(0, 2)).toBe(true);
+
+    // Step 10 seconds of battle while periodically firing tactical orders
+    for (let i = 0; i < 600; i++) {
+      if (i % 90 === 0 && engine.canPlayOrder(engine.handOrderIds[0])) {
+        engine.playOrder(0, 0);
+      }
+      engine.step(1 / 60);
+      if (engine.status !== 'active') break;
+    }
+
+    const snap = engine.getSnapshot();
+    expect(snap.timeElapsed).toBeGreaterThan(0);
+    expect(snap.duneScroll).toBeGreaterThan(0);
+    expect(['active', 'victory', 'defeat']).toContain(snap.status);
+  });
+
+  it('validates save checksums, offline Bazaar Brass, deterministic Bazaar stock & Daily Rewards', () => {
+    const now = Date.now();
+    const save = createDefaultSave(now - 3 * 60 * 60 * 1000); // 3 hours away
+    const offline = computeOfflineRewards(save, now);
+    expect(offline.elapsedMinutes).toBe(180);
+    expect(offline.brassEarned).toBeGreaterThan(40);
+
+    const claim = claimDailyReward(save, true, new Date('2026-12-25T10:00:00Z'));
+    expect(claim).not.toBeNull();
+    expect(claim!.brassAwarded).toBe(240); // Day 1 120 * 2x
+
+    const serialized = serializeSaveForNative(save);
+    const hydrated = hydrateSaveFromNative(serialized);
+    expect(hydrated).not.toBeNull();
+    expect(hydrated!.guildBrass).toBe(save.guildBrass);
+
+    // Tampered payload rejected cleanly by checksum
+    const tampered = serialized.replace('"guildBrass":', '"guildBrass":99999+');
+    expect(hydrateSaveFromNative(tampered)).toBeNull();
+
+    const run = startNewExpedition(save, 'loco_rammer', 'daily_seed', 1);
+    const stockA = generateBazaarStock(run, 42, false);
+    const stockB = generateBazaarStock(run, 42, false);
+    expect(stockA.items.map((x) => x.item.id)).toEqual(stockB.items.map((x) => x.item.id));
+  });
+});

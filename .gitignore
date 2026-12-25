@@ -1,0 +1,28 @@
+# Dependencies & Build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Android local artifacts & secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/release-keystore.jks
+android/keystore.properties
+*.jks
+*.keystore
+
+# Release binaries (built via Gradle, keep repo clean)
+releases/
+
+# Blender intermediate raw renders (packed atlases live in public/sprites/)
+tools/blender/cache/
+tools/blender/renders/
+*.blend1
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
